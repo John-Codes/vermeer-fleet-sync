@@ -1,0 +1,34 @@
+name: daily report
+
+on:
+  schedule:
+    - cron: "0 13 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vermeer-daily-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e .
+      - name: daily report email (scrubbed output)
+        env:
+          MONGO_URI: ${{ secrets.VERMEER_SYNC_PROD_MONGO_URI }}
+          MONGO_DB: vermeer_sync
+          AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_API_KEY }}
+          AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
+          ALERT_EMAIL_TO: ${{ vars.ALERT_EMAIL_TO }}
+          LOG_LEVEL: CRITICAL
+        run: python scripts/ci_run.py vermeer-sync report --email

@@ -20,6 +20,8 @@ run() {
   run sync
   run assets --limit 5
   run faults --limit 5
+  run gaps --limit 5
+  run report
   run errors --limit 3
   run agent "How many assets are stored and did the last sync succeed?"
   run agent "Which assets are not reporting? Name one stored fault code with its description, and give one asset's engine hours and location."

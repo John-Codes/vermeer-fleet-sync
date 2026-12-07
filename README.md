@@ -1,6 +1,6 @@
 # vermeer-sync
 
-[![build](https://github.com/John-Codes/vermeer-sync/actions/workflows/build.yml/badge.svg)](https://github.com/John-Codes/vermeer-sync/actions/workflows/build.yml)
+[![build](https://github.com/John-Codes/vermeer-fleet-sync/actions/workflows/build.yml/badge.svg)](https://github.com/John-Codes/vermeer-fleet-sync/actions/workflows/build.yml)
 
 Phase 1 CLI that pulls Vermeer fleet assets into MongoDB Atlas, records every sync
 run and exception, and answers questions about the data through an
@@ -23,8 +23,10 @@ Scope for this phase: **CLI only**. No FastAPI service, no Samsara, no UI.
    including per-asset fault-fetch failures (`vermeer_faults` stage).
 6. Explains every null measurement field with a reason (`data_gaps`:
    `no_telemetry`, `stale_report`, `not_provided_by_api`).
-7. Emails a summary of **every sync run** (success or failure) via AgentMail
-   and records the alert outcome (`sent`/`failed`/`skipped`) on the run.
+7. Emails **only when a run has errors** (failed sync or any exception), and
+   sends a **once-a-day summary** (`report --email`, scheduled in CI). Every
+   email has the current summary on top and a full report below. The alert
+   outcome (`sent`/`failed`/`skipped` + reason) is recorded on each run.
 8. Exposes the data through `status`, `assets`, `faults`, `gaps`, `errors`,
    `probe`, and an agent.
 
@@ -121,6 +123,11 @@ vermeer-sync faults --asset-id <VIN> --json
 vermeer-sync gaps
 vermeer-sync gaps --asset-id <VIN> --json
 
+# Daily fleet summary: last 24h of runs, exceptions, gaps, faults
+vermeer-sync report
+vermeer-sync report --json
+vermeer-sync report --email
+
 # Recent exceptions, with full tracebacks
 vermeer-sync errors --limit 5
 vermeer-sync errors --traceback
@@ -194,9 +201,27 @@ Share that file for human review before opening a PR.
   commands do not re-authenticate.
 - Fleet API GETs retry on 429/5xx and transport errors with jittered backoff,
   honoring `Retry-After`; each retry is logged with attempt and reason.
-- Every sync run sends one AgentMail email (success summary or failure
-  details, including per-asset fault-fetch errors). The outcome is stored on
-  the run document as `alert` and logged; alert failures never break a sync.
+- AgentMail emails fire only on errors (failed run or recorded exceptions,
+  including per-asset fault-fetch errors); clean runs record
+  `alert: skipped, reason: no errors`. A daily summary is sent by the
+  `daily report` workflow (or `report --email`). Alert failures never break
+  a sync. Retry warnings are captured on each run document.
+
+## CI automation (leak-safe)
+
+The repo is public, so **no asset data may ever reach Actions logs, even on
+errors**:
+
+- `sync (hourly)` — production sync every hour; emails only on errors.
+- `daily report` — one summary email per day (13:00 UTC).
+- `e2e (nightly)` — real-service suite; failed test names only (`--tb=no`).
+- Every command runs through `scripts/ci_run.py`: raw output is captured to
+  a temp file (never uploaded) and only scrubbed lines are printed
+  (`scripts/ci_scrub.py` masks VINs, asset names, serials, GPS, URIs, emails,
+  tokens). A canary self-test aborts the job if scrubbing ever breaks.
+- `build` runs `scripts/scan_leaks.py` on every push/PR and fails if tracked
+  files contain identifiers or credentials. Secret scanning + push
+  protection are enabled on the repo.
 - The Fleet API is limited to 100 items per page. Pagination stops on
   `LastPageExceeded` or once `TotalCount` is covered.
 - A `401` caused by the `KeyId` header is not retried as a token refresh.

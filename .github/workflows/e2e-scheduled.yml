@@ -1,0 +1,42 @@
+name: e2e (nightly)
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vermeer-e2e
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e ".[dev]"
+      # --tb=no: failed test names only, never asset documents. Real-send
+      # alert tests are deselected so the nightly run does not email; they
+      # run in local verification and manual dispatches with mail enabled.
+      - name: e2e suite (scrubbed output)
+        env:
+          MONGO_URI: ${{ secrets.VERMEER_SYNC_TEST_MONGO_URI }}
+          MONGO_DB: vermeer_sync_test
+          VERMEER_CLIENT_ID: ${{ secrets.VERMEER_CLIENT_ID }}
+          VERMEER_CLIENT_SECRET: ${{ secrets.VERMEER_CLIENT_SECRET }}
+          VERMEER_USERNAME: ${{ secrets.VERMEER_USERNAME }}
+          VERMEER_PASSWORD: ${{ secrets.VERMEER_PASSWORD }}
+          VERMEER_API_KEY: ${{ secrets.VERMEER_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          LOG_LEVEL: WARNING
+        run: >
+          python scripts/ci_run.py pytest -q --tb=no
+          --deselect tests/e2e_alerts.py::test_alert_sent_on_failure

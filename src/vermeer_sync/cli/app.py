@@ -9,6 +9,7 @@ from vermeer_sync.cli import (
     faults_cmd,
     gaps_cmd,
     probe_cmd,
+    report_cmd,
     status_cmd,
     sync_cmd,
 )
@@ -22,7 +23,7 @@ app = typer.Typer(
 )
 
 for command_module in (
-    sync_cmd, status_cmd, assets_cmd, faults_cmd, gaps_cmd, errors_cmd, probe_cmd, agent_cmd,
+    sync_cmd, status_cmd, assets_cmd, faults_cmd, gaps_cmd, errors_cmd, probe_cmd, report_cmd, agent_cmd,
 ):
     command_module.register(app)
 
