@@ -211,3 +211,64 @@ $ .venv/bin/pytest -q
 | `tests/e2e_gaps.py` | Non-telemetry nulls explained `no_telemetry`; `gaps --json` matches Mongo; `--asset-id` filter |
 | `tests/e2e_alerts.py` | Alert `skipped` when unconfigured; real AgentMail `sent` on success and on failure |
 | `tests/e2e_faults.py` | Real 404 during fault fetch → returned error + persisted `vermeer_faults` exception |
+
+---
+
+# Actions & email-policy verification (`feat/actions-alerts`)
+
+- Date: 2026-12-07
+- Worktree: `~/worktrees/vermeer-sync_2026-12-07_1530_qwen`
+- New coverage: error-only alerts + email structure (`tests/e2e_alerts.py`),
+  daily report (`tests/e2e_report.py`), CI leak defenses
+  (`tests/e2e_ci_scrub.py`), warning capture (`tests/e2e_retry.py`).
+
+## Mutation: error gate broken
+
+`notify/run_alert.py` temporarily forced `has_error = False`:
+
+```text
+$ .venv/bin/pytest "tests/e2e_alerts.py::test_error_run_sends_summary_then_full_report" -q
+E       AssertionError  (alert skipped instead of sent)
+1 failed in 3.61s
+```
+
+## Mutation: scrubber disabled (fail-closed proof)
+
+`scripts/ci_scrub.py` `scrub()` temporarily returned text unchanged:
+
+```text
+$ .venv/bin/pytest tests/e2e_ci_scrub.py -q
+FAILED test_scrubber_masks_identifiers
+FAILED test_wrapper_never_prints_raw_output
+2 failed, 1 passed
+
+$ python scripts/ci_run.py echo "canary check"
+CI SCRUBBER CANARY FAILED - aborting before any command output
+wrapper exit=2
+```
+
+The wrapper refuses to run any command when scrubbing is broken — raw data
+has no path to the log. Both mutations restored; tests green again.
+
+## Full suite (actions & email policy)
+
+```text
+$ .venv/bin/pytest -q
+35 passed in 201.95s (0:03:21)
+```
+
+## SSO flakiness note
+
+One run of the clean-run alert tests failed because the documented
+intermittent SSO `invalid_client` episode made the "clean" sync fail (the
+app correctly sent an error email). Immediate rerun passed with no code
+change.
+
+## Coverage map (actions & email-policy additions)
+
+| Test file | Real behavior asserted |
+| --- | --- |
+| `tests/e2e_alerts.py` | Unconfigured → skipped; clean configured run → skipped/no errors (no email); failed run → real email with CURRENT SUMMARY above FULL REPORT |
+| `tests/e2e_report.py` | `report --json` matches Mongo; `report --email` sends real daily summary with required structure |
+| `tests/e2e_ci_scrub.py` | Scrubber masks all identifier classes; wrapper never prints raw output; repo leak scan clean |
+| `tests/e2e_retry.py` | Retry warnings captured on the run document |

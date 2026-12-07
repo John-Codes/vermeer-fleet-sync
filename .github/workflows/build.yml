@@ -17,6 +17,8 @@ jobs:
         python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v7
+      - name: leak scan (asset identifiers / credentials)
+        run: python scripts/scan_leaks.py
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}

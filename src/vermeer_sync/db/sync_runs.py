@@ -1,6 +1,6 @@
 """Sync run documents: one document per pull attempt."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
@@ -90,6 +90,25 @@ async def latest_run() -> dict[str, Any] | None:
 async def count_runs() -> int:
     """Return the total number of recorded sync runs."""
     return await get_db()[COLLECTION].count_documents({})
+
+
+async def list_since(hours: int = 24, limit: int = 100) -> list[dict[str, Any]]:
+    """Return runs started in the last `hours`, newest first."""
+    since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    cursor = (
+        get_db()[COLLECTION]
+        .find({"started_at": {"$gte": since}})
+        .sort("started_at", DESCENDING)
+        .limit(limit)
+    )
+    return [_public(document) async for document in cursor]
+
+
+async def set_warnings(run_id: str, warnings: list[str]) -> None:
+    """Record captured sync warnings on the run document (additive)."""
+    await get_db()[COLLECTION].update_one(
+        {"run_id": run_id}, {"$set": {"warnings": warnings}}
+    )
 
 
 async def count_failed_runs_since_start_of_day() -> int:

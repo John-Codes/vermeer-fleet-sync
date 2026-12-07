@@ -51,7 +51,10 @@ UI in this phase.
 | `db/fault_codes.py` | Replace, search, and count stored fault codes |
 | `db/gaps.py` | Query assets with explained data gaps |
 | `notify/agentmail.py` | AgentMail send channel (one email) |
-| `notify/run_alert.py` | Per-run email alert; records its own outcome |
+| `notify/run_alert.py` | Error-only run alert; records its own outcome |
+| `notify/report.py` | Email body: summary on top, full report below |
+| `notify/daily_report.py` | Once-a-day fleet summary from MongoDB |
+| `sync/warnings.py` | Capture WARNING+ records during a sync |
 | `db/sync_runs.py` | Run lifecycle |
 | `db/exceptions.py` | Redacted failure records |
 | `agent/tools.py` | Tool implementations over repositories |
@@ -78,9 +81,13 @@ UI in this phase.
 8. The run is closed as `success` with `asset_count`, `upserted_count`,
    `finished_at`, and `dry_run`. The sync result also reports
    `fault_codes_stored` and `fault_errors`.
-9. `notify/run_alert.py` emails one run summary (success or failure) via
-   AgentMail and records `alert: {status, to, error, at}` on the run
-   document. Alerts never raise into the sync.
+9. Captured warnings are stored on the run document. `notify/run_alert.py`
+   emails via AgentMail **only when the run failed or exceptions exist**;
+   clean runs record `alert: {status: skipped, reason: no errors}`. The
+   outcome (`sent`/`failed`/`skipped`, `to`, `at`) is always recorded.
+   Alerts never raise into the sync. A separate daily summary
+   (`notify/daily_report.py`, `report` command, CI schedule) covers the
+   once-a-day email with the full fleet state.
 
 If any step raises:
 
@@ -160,7 +167,8 @@ One document per active fault code per asset, replaced on every sync.
 | `upserted_count` | Assets written (0 for dry runs) |
 | `dry_run` | Whether writes were skipped |
 | `error_summary` | Short failure text |
-| `alert` | Email outcome: `status` (sent/failed/skipped), `to`, `error`, `at` |
+| `alert` | Email outcome: `status` (sent/failed/skipped), `reason`, `to`, `error`, `at` |
+| `warnings` | WARNING+ log messages captured during the run (retries etc.) |
 
 `duration_ms` is derived on read.
 
@@ -250,6 +258,24 @@ One document per active fault code per asset, replaced on every sync.
 - Failure injection uses a real API rejection, not a fake client.
 - `docs/TEST_VERIFICATION.md` records a mutation run proving the suite fails
   when normalization is broken.
+
+## CI automation and leak defense
+
+The repository is public; asset data must never appear in Actions logs,
+including on error paths:
+
+- Workflows: `sync-scheduled.yml` (hourly production sync), `daily-report.yml`
+  (13:00 UTC summary email), `e2e-scheduled.yml` (nightly real-service suite),
+  `build.yml` (compile/import + leak scan), `e2e.yml` (manual).
+- `scripts/ci_run.py` wraps every data-touching command: stdout/stderr go to
+  a temp file (never uploaded); only the exit code and a scrubbed tail are
+  printed. A canary self-test aborts the job (exit 2) if the scrubber fails.
+- `scripts/ci_scrub.py` masks VINs, asset names, serials, GPS decimals, Mongo
+  URIs, emails, and tokens. `LOG_LEVEL=WARNING` keeps httpx URL noise down.
+- pytest runs with `--tb=no` in CI: failed test names only, never documents.
+- `scripts/scan_leaks.py` fails any push/PR whose tracked files contain
+  identifiers or credentials. Repo secret scanning + push protection are on.
+- Error details live in MongoDB and private alert emails, never in CI logs.
 
 ## Phase 2 and beyond
 

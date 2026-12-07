@@ -17,6 +17,8 @@ def test_transport_failure_retries_and_records(run_cli, mongo_db):
     exception = mongo_db.exceptions.find_one({"run_id": payload["run_id"]})
     assert exception is not None
     assert exception["stage"] == "vermeer_transport"
+    run = mongo_db.sync_runs.find_one({"run_id": payload["run_id"]})
+    assert any("retry" in warning for warning in run.get("warnings") or [])
 
 
 def test_successful_call_needs_no_retries(run_cli):

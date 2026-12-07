@@ -69,6 +69,18 @@ async def latest_exception() -> dict[str, Any] | None:
     return _public(document) if document else None
 
 
+async def list_since(hours: int = 24, limit: int = 50) -> list[dict[str, Any]]:
+    """Return exceptions from the last `hours`, newest first."""
+    since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    cursor = (
+        get_db()[COLLECTION]
+        .find({"timestamp": {"$gte": since}})
+        .sort("timestamp", DESCENDING)
+        .limit(limit)
+    )
+    return [_public(document) async for document in cursor]
+
+
 async def count_since(hours: int = 24) -> int:
     """Return the number of exceptions recorded in the last `hours` hours."""
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
