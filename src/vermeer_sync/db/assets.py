@@ -40,20 +40,24 @@ async def upsert_assets(assets: list[dict[str, Any]]) -> int:
     return len(assets)
 
 
-async def search_assets(query: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
-    """Search assets by name, VIN, serial, make, or model; newest report first."""
+async def search_assets(
+    query: str | None = None,
+    limit: int = 20,
+    not_reporting: bool | None = None,
+) -> list[dict[str, Any]]:
+    """Search assets by text and reporting state; newest report first."""
     filters: dict[str, Any] = {}
     if query:
         pattern = re.compile(re.escape(query), re.IGNORECASE)
-        filters = {
-            "$or": [
-                {"vin": pattern},
-                {"serial_no": pattern},
-                {"name": pattern},
-                {"make": pattern},
-                {"model": pattern},
-            ]
-        }
+        filters["$or"] = [
+            {"vin": pattern},
+            {"serial_no": pattern},
+            {"name": pattern},
+            {"make": pattern},
+            {"model": pattern},
+        ]
+    if not_reporting is not None:
+        filters["not_reporting"] = not_reporting
     cursor = (
         get_db()[COLLECTION]
         .find(filters)
@@ -77,3 +81,8 @@ async def count_assets() -> int:
 async def count_telemetry_assets() -> int:
     """Return the number of assets that currently report telemetry."""
     return await get_db()[COLLECTION].count_documents({"has_telemetry": True})
+
+
+async def count_not_reporting_assets() -> int:
+    """Return the number of registered assets whose telemetry is not reporting."""
+    return await get_db()[COLLECTION].count_documents({"not_reporting": True})

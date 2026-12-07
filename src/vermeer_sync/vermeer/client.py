@@ -90,6 +90,15 @@ class VermeerClient:
         response = await self._get(f"/v1/Fleet/Equipment/{vin}")
         return response.json()
 
+    async def get_faults(
+        self, vin: str, start: str, end: str
+    ) -> list[dict[str, Any]]:
+        """Fetch fault-code events for one VIN in a time window."""
+        path = f"/v1/Fleet/Equipment/{vin}/Faults/{start}/{end}"
+        response = await self._get(path, accept=AEMP_JSON)
+        payload = response.json()
+        return list(payload.get("FaultCode") or [])
+
     async def health(self) -> dict[str, Any]:
         """Return the API health payload."""
         response = await self._get("/health", accept=AEMP_JSON)

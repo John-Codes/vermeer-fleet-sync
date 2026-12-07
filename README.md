@@ -17,8 +17,11 @@ Scope for this phase: **CLI only**. No FastAPI service, no Samsara, no UI.
 2. Pages through `GET /v1/Fleet` with `Accept: application/x.extended+json`.
 3. Normalizes each asset (identity, telemetry state, hours, fuel, location, dealer,
    urgency) and upserts it by `asset_id`.
-4. Records each attempt in `sync_runs` and every failure in `exceptions`.
-5. Exposes the data through `status`, `assets`, `errors`, `probe`, and an agent.
+4. Fetches active fault codes for telemetry assets and stores them in
+   `fault_codes` (descriptions included when the API provides them).
+5. Records each attempt in `sync_runs` and every failure in `exceptions`.
+6. Exposes the data through `status`, `assets`, `faults`, `errors`, `probe`,
+   and an agent.
 
 ## Requirements
 
@@ -95,6 +98,15 @@ vermeer-sync assets
 vermeer-sync assets <serial> --limit 10
 vermeer-sync assets "<model>" --json
 
+# Reporting state: registered assets whose telemetry is silent vs reporting
+vermeer-sync assets --not-reporting
+vermeer-sync assets --reporting --json
+
+# Stored fault codes (persisted by sync from the Vermeer Faults endpoint)
+vermeer-sync faults
+vermeer-sync faults "hydraulic" --limit 10
+vermeer-sync faults --asset-id <VIN> --json
+
 # Recent exceptions, with full tracebacks
 vermeer-sync errors --limit 5
 vermeer-sync errors --traceback
@@ -123,6 +135,8 @@ vermeer-sync agent --allow-writes "Refresh the fleet, then summarize the result.
 - Did the last sync succeed? When did it run and how long did it take?
 - Find the asset with serial <serial> and show its engine hours and dealer.
 - Which assets are not reporting telemetry?
+- Which assets have active fault codes, and what are they?
+- Where is asset <asset-name> located, and how many engine hours does it have?
 - Why did the last sync fail? Use the last exception and explain the fix.
 - List the five most recent exceptions with their stages.
 - Refresh the fleet and report the new asset count. *(requires `--allow-writes`)*

@@ -25,7 +25,7 @@ def _tool(
 TOOLS = [
     _tool(
         "get_sync_status",
-        "Return the latest sync run, asset counts, and exceptions from the last 24 hours.",
+        "Return the latest sync run, asset/fault counts, and exceptions from the last 24 hours.",
     ),
     _tool(
         "list_recent_exceptions",
@@ -34,18 +34,28 @@ TOOLS = [
     ),
     _tool(
         "search_assets",
-        "Search assets by name, serial number, VIN, make, or model.",
+        "Search assets by name, serial, VIN, make, or model. Returns engine hours, location, and fault summary. Set not_reporting=true for registered assets whose telemetry is not reporting, false for reporting ones.",
         {
             "query": {"type": "string"},
+            "not_reporting": {"type": "boolean"},
             "limit": {"type": "integer", "minimum": 1, "maximum": 50},
         },
         required=["query"],
     ),
     _tool(
         "get_asset_by_id",
-        "Fetch one asset by VIN or serial-based asset id.",
+        "Fetch one asset by VIN or serial-based asset id, including engine hours and location.",
         {"asset_id": {"type": "string"}},
         required=["asset_id"],
+    ),
+    _tool(
+        "list_fault_codes",
+        "List stored fault codes. Filter by asset name/model/code text, or by exact asset_id.",
+        {
+            "query": {"type": "string"},
+            "asset_id": {"type": "string"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+        },
     ),
     _tool(
         "trigger_sync",

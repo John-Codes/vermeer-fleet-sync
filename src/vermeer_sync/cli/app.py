@@ -6,6 +6,7 @@ from vermeer_sync.cli import (
     agent_cmd,
     assets_cmd,
     errors_cmd,
+    faults_cmd,
     probe_cmd,
     status_cmd,
     sync_cmd,
@@ -19,7 +20,9 @@ app = typer.Typer(
     add_completion=False,
 )
 
-for command_module in (sync_cmd, status_cmd, assets_cmd, errors_cmd, probe_cmd, agent_cmd):
+for command_module in (
+    sync_cmd, status_cmd, assets_cmd, faults_cmd, errors_cmd, probe_cmd, agent_cmd,
+):
     command_module.register(app)
 
 

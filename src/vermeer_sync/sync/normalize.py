@@ -2,7 +2,12 @@
 
 from typing import Any
 
-from vermeer_sync.sync.values import parse_datetime, strip_owner_pii, to_float
+from vermeer_sync.sync.values import (
+    normalize_location,
+    parse_datetime,
+    strip_owner_pii,
+    to_float,
+)
 
 SCHEMA_VERSION = 1
 
@@ -22,7 +27,6 @@ def normalize_asset(
 
     description = item.get("description") or {}
     measurements = item.get("equipmentMeasurements") or {}
-    location = measurements.get("location") or {}
     hours = measurements.get("operatingHours") or {}
     idle = measurements.get("idleHours") or {}
     fuel = measurements.get("fuelUsed") or {}
@@ -61,17 +65,7 @@ def normalize_asset(
         "fuel_used": to_float(fuel.get("fuelConsumed", fuel.get("FuelConsumed"))),
         "fuel_remaining_pct": to_float(remaining.get("percent", remaining.get("Percent"))),
         "engine_running": engine.get("running", engine.get("Running")),
-        "location": (
-            {
-                "latitude": to_float(location.get("latitude")),
-                "longitude": to_float(location.get("longitude")),
-                "altitude": to_float(location.get("altitude")),
-                "at": parse_datetime(location.get("reportDatetime")),
-                "report_name": location.get("reportName"),
-            }
-            if location.get("latitude") is not None
-            else None
-        ),
+        "location": normalize_location(measurements),
         "dealer_id": dealer.get("dealerId"),
         "dealer_name": dealer.get("dealershipName"),
         "urgency_score": urgency.get("urgencyScore"),

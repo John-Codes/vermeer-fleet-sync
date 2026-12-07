@@ -30,7 +30,7 @@ def get_db() -> AsyncIOMotorDatabase:
 
 
 async def ensure_indexes() -> None:
-    """Create the indexes used by assets, sync_runs, and exceptions."""
+    """Create the indexes used by assets, sync_runs, exceptions, and fault codes."""
     database = get_db()
     await database.assets.create_index("asset_id", unique=True)
     await database.assets.create_index([("serial_no", ASCENDING)])
@@ -39,6 +39,8 @@ async def ensure_indexes() -> None:
     await database.sync_runs.create_index([("started_at", DESCENDING)])
     await database.exceptions.create_index([("timestamp", DESCENDING)])
     await database.exceptions.create_index([("run_id", ASCENDING)])
+    await database.fault_codes.create_index([("asset_id", ASCENDING)])
+    await database.fault_codes.create_index([("last_seen_at", DESCENDING)])
 
 
 def close_client() -> None:

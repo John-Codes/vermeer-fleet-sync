@@ -6,6 +6,7 @@ from typing import Any
 from vermeer_sync.config import get_settings
 from vermeer_sync.db import assets as assets_repo
 from vermeer_sync.db import exceptions as exceptions_repo
+from vermeer_sync.db import fault_codes as fault_repo
 from vermeer_sync.db import sync_runs
 from vermeer_sync.sync.runner import run_sync
 
@@ -18,7 +19,7 @@ def _json(value: Any, limit: int = MAX_TEXT) -> str:
 
 
 async def _sync_status() -> str:
-    """Collect run, asset, and exception counts."""
+    """Collect run, asset, fault, and exception counts."""
     settings = get_settings()
     return _json(
         {
@@ -26,6 +27,9 @@ async def _sync_status() -> str:
             "latest_run": await sync_runs.latest_run(),
             "asset_count": await assets_repo.count_assets(),
             "telemetry_asset_count": await assets_repo.count_telemetry_assets(),
+            "not_reporting_asset_count": await assets_repo.count_not_reporting_assets(),
+            "fault_code_count": await fault_repo.count_fault_codes(),
+            "assets_with_faults": await fault_repo.count_assets_with_faults(),
             "exceptions_last_24h": await exceptions_repo.count_since(24),
         }
     )
@@ -44,10 +48,20 @@ async def dispatch(
         if name == "search_assets":
             query = arguments.get("query")
             limit = int(arguments.get("limit") or 20)
-            return _json(await assets_repo.search_assets(query, limit))
+            not_reporting = arguments.get("not_reporting")
+            return _json(
+                await assets_repo.search_assets(query, limit, not_reporting)
+            )
         if name == "get_asset_by_id":
             asset = await assets_repo.get_asset(str(arguments.get("asset_id", "")))
             return _json(asset or {"error": "asset not found"})
+        if name == "list_fault_codes":
+            query = arguments.get("query")
+            asset_id = arguments.get("asset_id")
+            limit = int(arguments.get("limit") or 50)
+            if asset_id:
+                return _json(await fault_repo.list_faults_for_asset(str(asset_id), limit))
+            return _json(await fault_repo.search_faults(query, limit))
         if name == "trigger_sync":
             if not allow_writes:
                 return _json({"error": "trigger_sync requires --allow-writes"})

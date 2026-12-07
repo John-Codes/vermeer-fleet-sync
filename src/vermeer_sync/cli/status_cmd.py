@@ -18,6 +18,7 @@ async def _collect() -> dict:
         "latest_run": await sync_runs.latest_run(),
         "asset_count": await assets_repo.count_assets(),
         "telemetry_asset_count": await assets_repo.count_telemetry_assets(),
+        "not_reporting_asset_count": await assets_repo.count_not_reporting_assets(),
         "exception_count_24h": await exceptions_repo.count_since(24),
         "failed_runs_today": await sync_runs.count_failed_runs_since_start_of_day(),
         "run_count": await sync_runs.count_runs(),
@@ -40,6 +41,7 @@ def register(app: typer.Typer) -> None:
         typer.echo(f"database:            {status['database']}")
         typer.echo(f"assets:              {status['asset_count']}")
         typer.echo(f"telemetry assets:    {status['telemetry_asset_count']}")
+        typer.echo(f"not reporting:       {status['not_reporting_asset_count']}")
         typer.echo(f"sync runs:           {status['run_count']}")
         typer.echo(f"failed runs today:   {status['failed_runs_today']}")
         typer.echo(f"exceptions (24h):    {status['exception_count_24h']}")

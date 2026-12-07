@@ -12,6 +12,8 @@ def test_status_matches_database(run_cli, mongo_db):
     status = json.loads(result.stdout)
     assert status["database"].endswith("_test")
     assert status["asset_count"] == mongo_db.assets.count_documents({})
+    expected_silent = mongo_db.assets.count_documents({"not_reporting": True})
+    assert status["not_reporting_asset_count"] == expected_silent
     assert status["run_count"] == mongo_db.sync_runs.count_documents({})
     assert status["latest_run"]["status"] == "success"
     since = datetime.now(timezone.utc) - timedelta(hours=24)

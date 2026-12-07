@@ -12,8 +12,8 @@ UI in this phase.
 ```
             ┌──────────────────────────────┐
             │ Typer CLI                    │
-            │ sync/status/assets/errors/   │
-            │ probe/agent                  │
+            │ sync/status/assets/faults/   │
+            │ errors/probe/agent           │
             └──────────────┬───────────────┘
                            │
         ┌──────────────────┼───────────────────┐
@@ -42,9 +42,11 @@ UI in this phase.
 | `vermeer/client.py` | Authenticated requests, pagination, 401 handling |
 | `vermeer/inspect.py` | Read-only `probe` calls |
 | `sync/normalize.py` | Extended JSON → asset document |
-| `sync/values.py` | Timestamp/number parsing, PII stripping |
+| `sync/values.py` | Timestamp/number parsing, location extraction, PII stripping |
+| `sync/faults.py` | Fault-code fetch window, dedupe, per-asset persistence |
 | `sync/runner.py` | Orchestration and run finalization |
 | `db/assets.py` | Upsert, search, counts |
+| `db/fault_codes.py` | Replace, search, and count stored fault codes |
 | `db/sync_runs.py` | Run lifecycle |
 | `db/exceptions.py` | Redacted failure records |
 | `agent/tools.py` | Tool implementations over repositories |
@@ -60,9 +62,15 @@ UI in this phase.
 4. Each page is parsed by the loose `FleetPage` Pydantic model.
 5. `normalize_asset` maps one item into the asset schema, dropping items without
    a VIN or serial number.
-6. Assets are upserted by `asset_id` in one unordered `bulk_write`.
-7. The run is closed as `success` with `asset_count`, `upserted_count`,
-   `finished_at`, and `dry_run`.
+6. For each telemetry asset with `fault_count > 0`,
+   `GET /v1/Fleet/Equipment/{vin}/Faults/{start}/{end}` (AEMP JSON, 7-day
+   window) is fetched, deduplicated by code identifier, and stored in
+   `fault_codes`. Assets with `fault_count == 0` have their stored codes
+   cleared. A failed fault fetch is logged and never fails the sync.
+7. Assets are upserted by `asset_id` in one unordered `bulk_write`.
+8. The run is closed as `success` with `asset_count`, `upserted_count`,
+   `finished_at`, and `dry_run`. The sync result also reports
+   `fault_codes_stored`.
 
 If any step raises:
 
@@ -72,7 +80,8 @@ If any step raises:
    payload snippet.
 3. The run is closed as `failed` with an `error_summary`.
 
-`--dry-run` performs steps 1–5, records the run, and skips the asset upsert.
+`--dry-run` performs steps 1–5, records the run, and skips fault persistence
+and the asset upsert.
 
 ## Pagination
 
@@ -101,6 +110,31 @@ with `schema_version`.
 
 `raw` holds the source payload for replay/debugging. `ownership` is removed
 unless `STORE_OWNER_PII=true`.
+
+`location` is normalized from `equipmentMeasurements.location` (the API uses
+capitalized keys such as `Latitude`), falling back to `productivityDrills`;
+`location.source` records which block provided the coordinates. The Fleet API
+exposes no odometer/distance field, so miles are not available; `raw` keeps
+`velocity` (speed/heading) for reference.
+
+`not_reporting` is the API's flag for a registered asset whose telemetry is
+not currently reporting (missing or stale reports); `has_telemetry` records
+whether the asset has a telemetry unit at all.
+
+### `fault_codes`
+
+One document per active fault code per asset, replaced on every sync.
+
+| Field | Meaning |
+| --- | --- |
+| `asset_id`, `asset_name`, `vin`, `model` | Owning asset |
+| `code_identifier` | API code id (e.g. `<spn.fmi>`, an SPN.FMI pair) |
+| `severity` | `AMBER`, `RED`, or `NOTIFICATION` |
+| `description` | API text when provided (often null at the source) |
+| `last_seen_at` | Event timestamp from the API |
+| `occurrence_count` | Deduplicated event count placeholder (1) |
+| `source` | `vermeer:v1/Fleet/Equipment/Faults` |
+| `synced_at` | When this sync stored the document |
 
 ### `sync_runs`
 
@@ -134,6 +168,7 @@ unless `STORE_OWNER_PII=true`.
 - `assets.asset_id` unique; `serial_no`, `name`, `last_report_at`
 - `sync_runs.started_at`
 - `exceptions.timestamp`, `exceptions.run_id`
+- `fault_codes.asset_id`, `fault_codes.last_seen_at`
 
 ## Idempotency and schema safety
 
@@ -172,7 +207,10 @@ unless `STORE_OWNER_PII=true`.
 - The model is called through the OpenAI-compatible `/chat/completions` API
   using plain `httpx` (no SDK dependency).
 - Tools: `get_sync_status`, `list_recent_exceptions`, `search_assets`,
-  `get_asset_by_id`, `trigger_sync`, `explain_last_exception`.
+  `get_asset_by_id`, `list_fault_codes`, `trigger_sync`,
+  `explain_last_exception`.
+- `search_assets` accepts a `not_reporting` boolean filter so reporting
+  questions are answered from the flag, not from text-search ordering.
 - The loop is bounded by `AGENT_MAX_TOOL_ROUNDS`.
 - Tool results are JSON, truncated before being sent to the model.
 - `trigger_sync` is write-gated: it returns an error unless the CLI was started

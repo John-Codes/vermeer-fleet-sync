@@ -8,6 +8,7 @@ from vermeer_sync.db import sync_runs
 from vermeer_sync.db.mongo import ensure_indexes
 from vermeer_sync.logging_setup import get_logger
 from vermeer_sync.sync.failure import record_failure
+from vermeer_sync.sync.faults import sync_faults_for_assets
 from vermeer_sync.sync.normalize import normalize_asset
 from vermeer_sync.vermeer.client import VermeerClient
 
@@ -22,6 +23,7 @@ class SyncResult:
     upserted_count: int
     error: str | None = None
     dry_run: bool = False
+    fault_codes_stored: int = 0
 
     def as_dict(self) -> dict[str, object]:
         """Return the result as a JSON-serializable dict."""
@@ -39,6 +41,7 @@ async def run_sync(
     try:
         await ensure_indexes()
         run_id = await sync_runs.start_run(trigger)
+        fault_codes_stored = 0
         async with VermeerClient(settings) as client:
             documents = []
             async for item in client.iter_assets(telemetry_only=telemetry_only):
@@ -49,6 +52,8 @@ async def run_sync(
                 )
                 if document:
                     documents.append(document)
+            if not dry_run:
+                fault_codes_stored = await sync_faults_for_assets(client, documents)
         written = 0 if dry_run else await assets_repo.upsert_assets(documents)
         await sync_runs.finish_run(
             run_id,
@@ -57,8 +62,8 @@ async def run_sync(
             upserted_count=written,
             dry_run=dry_run,
         )
-        log.info("sync succeeded: %s assets, %s written", len(documents), written)
-        return SyncResult(run_id, "success", len(documents), written, dry_run=dry_run)
+        log.info("sync succeeded: %s assets, %s written, %s fault codes", len(documents), written, fault_codes_stored)
+        return SyncResult(run_id, "success", len(documents), written, dry_run=dry_run, fault_codes_stored=fault_codes_stored)
     except Exception as error:  # noqa: BLE001 - every failure must be recorded
         summary = await record_failure(
             run_id=run_id,
