@@ -137,3 +137,77 @@ The immediate rerun passed all 21 tests with no code change.
 | `tests/e2e_faults.py` | Sync stores real fault codes; zero-fault assets stay clean; `faults --asset-id` filter; empty search |
 | `tests/e2e_location.py` | Raw GPS → normalized location with matching coordinates; location via `assets --json`; reporting flags on every asset; `--not-reporting/--reporting` filter matches MongoDB counts |
 | `tests/e2e_agent.py` | Real NVIDIA round trip using `list_fault_codes` |
+
+---
+
+# Resilience & alerts verification (`feat/resilience-alerts`)
+
+- Date: 2026-12-07
+- Worktree: `~/worktrees/vermeer-sync_2026-12-07_1445_qwen`
+- New coverage: Fleet GET retries (`tests/e2e_retry.py`), explained nulls
+  (`tests/e2e_gaps.py`), per-run email alerts (`tests/e2e_alerts.py`, real
+  AgentMail sends), and persisted fault-fetch errors (`tests/e2e_faults.py`).
+- Test syncs run with alerts disabled by default (conftest); only
+  `e2e_alerts.py` opts in and sends real emails to the configured recipient.
+
+## Mutation: retries removed
+
+`vermeer/client.py` `_get` temporarily called `self._http.get` directly
+(bypassing `get_with_retries`):
+
+```text
+$ .venv/bin/pytest "tests/e2e_retry.py::test_transport_failure_retries_and_records" -q
+>       assert "retry /v1/Fleet" in result.stderr
+E       assert 'retry /v1/Fleet' in '...sync failed...run alert...skipped...'
+1 failed in 3.01s
+```
+
+## Mutation: data gaps dropped
+
+`sync/normalize.py` temporarily skipped `compute_data_gaps`:
+
+```text
+$ .venv/bin/pytest "tests/e2e_gaps.py::test_null_fields_have_reasons" -q
+E       AssertionError: assert None == 'no_telemetry'  ({}.get)
+1 failed in 6.48s
+```
+
+## Mutation: alert hook removed
+
+`sync/runner.py` temporarily skipped `alert_for_run` on success:
+
+```text
+$ .venv/bin/pytest "tests/e2e_alerts.py::test_alert_skipped_when_unconfigured" -q
+E       KeyError: 'alert'
+1 failed in 6.13s
+```
+
+## Mutation: fault errors swallowed again
+
+`sync/faults.py` except block temporarily reverted to log-only (`continue`
+before recording/returning the error), with a real 404 from an invalid API
+base during fault fetch:
+
+```text
+$ .venv/bin/pytest "tests/e2e_faults.py::test_fault_fetch_failure_is_recorded" -q
+WARNING fault fetch failed for <VIN>: Client error '404 Not Found' ...
+E       assert ([])
+1 failed in 6.66s
+```
+
+All mutations were restored; targeted tests passed again and the full suite
+was rerun:
+
+```text
+$ .venv/bin/pytest -q
+30 passed in 180.35s (0:03:00)
+```
+
+## Coverage map (resilience & alerts additions)
+
+| Test file | Real behavior asserted |
+| --- | --- |
+| `tests/e2e_retry.py` | Unreachable API → logged retries + `vermeer_transport` exception; healthy probe has no retries |
+| `tests/e2e_gaps.py` | Non-telemetry nulls explained `no_telemetry`; `gaps --json` matches Mongo; `--asset-id` filter |
+| `tests/e2e_alerts.py` | Alert `skipped` when unconfigured; real AgentMail `sent` on success and on failure |
+| `tests/e2e_faults.py` | Real 404 during fault fetch → returned error + persisted `vermeer_faults` exception |

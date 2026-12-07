@@ -58,6 +58,14 @@ TOOLS = [
         },
     ),
     _tool(
+        "list_data_gaps",
+        "List assets with null measurement fields and the reason each is null (no_telemetry, stale_report, not_provided_by_api). Use for any question about missing data.",
+        {
+            "asset_id": {"type": "string"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+        },
+    ),
+    _tool(
         "trigger_sync",
         "Run a fresh Vermeer sync into MongoDB. Requires operator write permission.",
     ),

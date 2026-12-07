@@ -7,6 +7,7 @@ from vermeer_sync.config import get_settings
 from vermeer_sync.db import assets as assets_repo
 from vermeer_sync.db import exceptions as exceptions_repo
 from vermeer_sync.db import fault_codes as fault_repo
+from vermeer_sync.db import gaps as gaps_repo
 from vermeer_sync.db import sync_runs
 from vermeer_sync.sync.runner import run_sync
 
@@ -30,6 +31,7 @@ async def _sync_status() -> str:
             "not_reporting_asset_count": await assets_repo.count_not_reporting_assets(),
             "fault_code_count": await fault_repo.count_fault_codes(),
             "assets_with_faults": await fault_repo.count_assets_with_faults(),
+            "assets_with_data_gaps": await gaps_repo.count_gap_assets(),
             "exceptions_last_24h": await exceptions_repo.count_since(24),
         }
     )
@@ -62,6 +64,10 @@ async def dispatch(
             if asset_id:
                 return _json(await fault_repo.list_faults_for_asset(str(asset_id), limit))
             return _json(await fault_repo.search_faults(query, limit))
+        if name == "list_data_gaps":
+            asset_id = arguments.get("asset_id")
+            limit = int(arguments.get("limit") or 100)
+            return _json(await gaps_repo.list_gap_assets(asset_id, limit))
         if name == "trigger_sync":
             if not allow_writes:
                 return _json({"error": "trigger_sync requires --allow-writes"})

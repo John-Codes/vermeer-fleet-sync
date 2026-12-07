@@ -55,6 +55,12 @@ async def list_recent_exceptions(limit: int = 5) -> list[dict[str, Any]]:
     return [_public(document) async for document in cursor]
 
 
+async def list_for_run(run_id: str) -> list[dict[str, Any]]:
+    """Return all exceptions recorded for one run, oldest first."""
+    cursor = get_db()[COLLECTION].find({"run_id": run_id}).sort("timestamp", 1)
+    return [_public(document) async for document in cursor]
+
+
 async def latest_exception() -> dict[str, Any] | None:
     """Return the most recent exception document, or None."""
     document = await get_db()[COLLECTION].find_one(

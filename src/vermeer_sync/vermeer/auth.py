@@ -6,9 +6,14 @@ import time
 import httpx
 
 from vermeer_sync.config import Settings
+from vermeer_sync.logging_setup import get_logger
+from vermeer_sync.vermeer.retry import backoff_delay
 from vermeer_sync.vermeer.token_cache import load_token, save_token
+
 TOKEN_ATTEMPTS = 10
 RETRYABLE_STATUS = {400, 401, 429, 500, 502, 503, 504}
+
+log = get_logger(__name__)
 
 
 class VermeerAuthError(RuntimeError):
@@ -95,5 +100,10 @@ class VermeerAuth:
                 )
                 return
             if attempt < TOKEN_ATTEMPTS - 1:
-                await asyncio.sleep(min(0.3 * (1.7**attempt), 3.0))
+                delay = backoff_delay(attempt)
+                log.warning(
+                    "retry sso attempt=%d reason=%s delay=%.2fs",
+                    attempt + 1, type(last_error).__name__, delay,
+                )
+                await asyncio.sleep(delay)
         raise last_error or VermeerAuthError("token request failed")

@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     vermeer_api_base: str = "https://webapi.vermeer.com/telematics"
     vermeer_scope: str = "openid profile"
     vermeer_timeout_seconds: float = 30.0
+    vermeer_retry_attempts: int = 4
+
+    agentmail_api_key: str = ""
+    agentmail_inbox_id: str = ""
+    agentmail_base_url: str = "https://api.agentmail.to/v0"
+    alert_email_to: str = "efexzium@gmail.com"
 
     mongo_uri: str = ""
     mongo_db: str = "vermeer_sync"

@@ -2,6 +2,8 @@
 
 import json
 
+BAD_BASE = "https://webapi.vermeer.com/telematics-does-not-exist"
+
 
 def test_sync_stores_fault_codes(run_cli, mongo_db):
     """A real sync stores fault codes for assets with active faults."""
@@ -41,3 +43,39 @@ def test_faults_search_without_match_returns_empty(run_cli):
     result = run_cli("faults", "zzz-no-such-fault-zzz", "--json")
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == []
+
+
+def test_fault_fetch_failure_is_recorded(run_cli, mongo_db, monkeypatch):
+    """A real 404 during fault fetch is returned and persisted, not swallowed."""
+    assert run_cli("sync", "--json").returncode == 0
+    asset = mongo_db.assets.find_one(
+        {"has_telemetry": True, "fault_count": {"$gt": 0}}
+    )
+    assert asset is not None
+    import asyncio
+
+    from vermeer_sync.config import get_settings
+    from vermeer_sync.db.mongo import close_client
+    from vermeer_sync.sync.faults import sync_faults_for_assets
+    from vermeer_sync.vermeer.client import VermeerClient
+
+    monkeypatch.setenv("MONGO_DB", "vermeer_sync_test")
+    monkeypatch.setenv("VERMEER_API_BASE", BAD_BASE)
+    get_settings.cache_clear()
+
+    async def fetch():
+        async with VermeerClient() as client:
+            result = await sync_faults_for_assets(client, [asset], "fault-error-test")
+        close_client()
+        return result
+
+    try:
+        stored, errors = asyncio.run(fetch())
+    finally:
+        get_settings.cache_clear()
+    assert stored == 0
+    assert errors and errors[0]["vin"] == asset["vin"]
+    exception = mongo_db.exceptions.find_one({"run_id": "fault-error-test"})
+    assert exception is not None
+    assert exception["stage"] == "vermeer_faults"
+    assert exception["context"]["vin"] == asset["vin"]

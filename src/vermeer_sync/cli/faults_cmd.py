@@ -39,7 +39,7 @@ def register(app: typer.Typer) -> None:
                 str(row.get("code_identifier") or "-"),
                 str(row.get("severity") or "-"),
                 format_dt(row.get("last_seen_at")),
-                str(row.get("description") or "-"),
+                str(row.get("description") or "null (not provided by API)"),
             )
         console.print(table)
 

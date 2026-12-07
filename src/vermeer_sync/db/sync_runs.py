@@ -68,6 +68,19 @@ async def finish_run(
     )
 
 
+async def get_run(run_id: str) -> dict[str, Any] | None:
+    """Return one run by its `run_id`, or None."""
+    document = await get_db()[COLLECTION].find_one({"run_id": run_id})
+    return _public(document)
+
+
+async def set_alert(run_id: str, outcome: dict[str, Any]) -> None:
+    """Record the email-alert outcome on the run document (additive)."""
+    await get_db()[COLLECTION].update_one(
+        {"run_id": run_id}, {"$set": {"alert": outcome}}
+    )
+
+
 async def latest_run() -> dict[str, Any] | None:
     """Return the most recent sync run, or None when no run exists."""
     document = await get_db()[COLLECTION].find_one({}, sort=[("started_at", DESCENDING)])

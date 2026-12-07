@@ -13,7 +13,7 @@ UI in this phase.
             ┌──────────────────────────────┐
             │ Typer CLI                    │
             │ sync/status/assets/faults/   │
-            │ errors/probe/agent           │
+            │ gaps/errors/probe/agent      │
             └──────────────┬───────────────┘
                            │
         ┌──────────────────┼───────────────────┐
@@ -40,13 +40,18 @@ UI in this phase.
 | --- | --- |
 | `vermeer/auth.py` | OAuth token, disk cache, retry/backoff |
 | `vermeer/client.py` | Authenticated requests, pagination, 401 handling |
+| `vermeer/retry.py` | Jittered backoff, Retry-After, logged GET retries |
 | `vermeer/inspect.py` | Read-only `probe` calls |
 | `sync/normalize.py` | Extended JSON → asset document |
 | `sync/values.py` | Timestamp/number parsing, location extraction, PII stripping |
 | `sync/faults.py` | Fault-code fetch window, dedupe, per-asset persistence |
+| `sync/gaps.py` | Explain null measurement fields with reasons |
 | `sync/runner.py` | Orchestration and run finalization |
 | `db/assets.py` | Upsert, search, counts |
 | `db/fault_codes.py` | Replace, search, and count stored fault codes |
+| `db/gaps.py` | Query assets with explained data gaps |
+| `notify/agentmail.py` | AgentMail send channel (one email) |
+| `notify/run_alert.py` | Per-run email alert; records its own outcome |
 | `db/sync_runs.py` | Run lifecycle |
 | `db/exceptions.py` | Redacted failure records |
 | `agent/tools.py` | Tool implementations over repositories |
@@ -66,16 +71,21 @@ UI in this phase.
    `GET /v1/Fleet/Equipment/{vin}/Faults/{start}/{end}` (AEMP JSON, 7-day
    window) is fetched, deduplicated by code identifier, and stored in
    `fault_codes`. Assets with `fault_count == 0` have their stored codes
-   cleared. A failed fault fetch is logged and never fails the sync.
+   cleared. A failed fault fetch is logged, persisted as a `vermeer_faults`
+   exception, returned in the sync result (`fault_errors`), and never fails
+   the sync.
 7. Assets are upserted by `asset_id` in one unordered `bulk_write`.
 8. The run is closed as `success` with `asset_count`, `upserted_count`,
    `finished_at`, and `dry_run`. The sync result also reports
-   `fault_codes_stored`.
+   `fault_codes_stored` and `fault_errors`.
+9. `notify/run_alert.py` emails one run summary (success or failure) via
+   AgentMail and records `alert: {status, to, error, at}` on the run
+   document. Alerts never raise into the sync.
 
 If any step raises:
 
 1. The exception is classified (`vermeer_auth`, `vermeer_http`,
-   `vermeer_transport`, `mongo`, or `sync`).
+   `vermeer_transport`, `vermeer_faults`, `mongo`, or `sync`).
 2. A redacted document is written to `exceptions` with traceback, context, and a
    payload snippet.
 3. The run is closed as `failed` with an `error_summary`.
@@ -107,6 +117,7 @@ with `schema_version`.
 | Measurements | `last_report_at`, `engine_hours`, `idle_seconds`, `idle_hours`, `working_hours`, `fuel_used`, `fuel_remaining_pct`, `engine_running`, `location` |
 | Commercial | `dealer_id`, `dealer_name`, `urgency_score`, `fault_score`, `pm_score`, `fault_count` |
 | Metadata | `schema_version`, `source`, `first_seen_at`, `last_synced_at`, `raw` |
+| Gaps | `data_gaps`: null measurement field → `no_telemetry` / `stale_report` / `not_provided_by_api` |
 
 `raw` holds the source payload for replay/debugging. `ownership` is removed
 unless `STORE_OWNER_PII=true`.
@@ -128,13 +139,14 @@ One document per active fault code per asset, replaced on every sync.
 | Field | Meaning |
 | --- | --- |
 | `asset_id`, `asset_name`, `vin`, `model` | Owning asset |
-| `code_identifier` | API code id (e.g. `<spn.fmi>`, an SPN.FMI pair) |
+| `code_identifier` | API code id (an SPN.FMI pair) |
 | `severity` | `AMBER`, `RED`, or `NOTIFICATION` |
 | `description` | API text when provided (often null at the source) |
 | `last_seen_at` | Event timestamp from the API |
 | `occurrence_count` | Deduplicated event count placeholder (1) |
 | `source` | `vermeer:v1/Fleet/Equipment/Faults` |
 | `synced_at` | When this sync stored the document |
+| `data_gaps` | `{description: not_provided_by_api}` when the API sent no text |
 
 ### `sync_runs`
 
@@ -148,6 +160,7 @@ One document per active fault code per asset, replaced on every sync.
 | `upserted_count` | Assets written (0 for dry runs) |
 | `dry_run` | Whether writes were skipped |
 | `error_summary` | Short failure text |
+| `alert` | Email outcome: `status` (sent/failed/skipped), `to`, `error`, `at` |
 
 `duration_ms` is derived on read.
 
@@ -195,7 +208,9 @@ One document per active fault code per asset, replaced on every sync.
   `grant_type=password`, `username`, `password`, `scope=openid profile`.
 - Tokens last ~1799 seconds. The client refreshes 60 seconds early.
 - The SSO endpoint intermittently returns `invalid_client`; requests retry with
-  exponential backoff and a hard attempt cap.
+  jittered exponential backoff and a hard attempt cap, logging every retry.
+- Fleet GETs retry on 429/5xx/transport errors (`vermeer/retry.py`), honoring
+  `Retry-After` (capped) with jitter; every retry is logged.
 - Tokens are cached at `~/.cache/vermeer-sync/token.json` (mode `600`) so each
   CLI invocation does not create a new SSO session.
 - Fleet calls require `KeyId`. A `401` is only retried as a token refresh when
@@ -207,7 +222,7 @@ One document per active fault code per asset, replaced on every sync.
 - The model is called through the OpenAI-compatible `/chat/completions` API
   using plain `httpx` (no SDK dependency).
 - Tools: `get_sync_status`, `list_recent_exceptions`, `search_assets`,
-  `get_asset_by_id`, `list_fault_codes`, `trigger_sync`,
+  `get_asset_by_id`, `list_fault_codes`, `list_data_gaps`, `trigger_sync`,
   `explain_last_exception`.
 - `search_assets` accepts a `not_reporting` boolean filter so reporting
   questions are answered from the flag, not from text-search ordering.

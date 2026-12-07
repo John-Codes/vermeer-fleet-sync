@@ -60,6 +60,9 @@ def cli_env() -> dict[str, str]:
     env = os.environ.copy()
     env["MONGO_DB"] = TEST_DB
     env["PYTHONPATH"] = str(ROOT / "src") + os.pathsep + env.get("PYTHONPATH", "")
+    # Alerts off by default so suite syncs do not email; e2e_alerts opts in.
+    env["AGENTMAIL_API_KEY"] = ""
+    env["AGENTMAIL_INBOX_ID"] = ""
     assert env["MONGO_DB"].endswith("_test")
     return env
 

@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from vermeer_sync.sync.gaps import compute_data_gaps
 from vermeer_sync.sync.values import (
     normalize_location,
     parse_datetime,
@@ -75,6 +76,7 @@ def normalize_asset(
         "schema_version": SCHEMA_VERSION,
         "source": "vermeer:v1/Fleet",
     }
+    document["data_gaps"] = compute_data_gaps(document)
     if store_raw_payload:
         document["raw"] = item if store_owner_pii else strip_owner_pii(item)
     return document

@@ -14,6 +14,7 @@ from vermeer_sync.vermeer.http_utils import (
     is_token_rejection,
 )
 from vermeer_sync.vermeer.models import FleetPage
+from vermeer_sync.vermeer.retry import get_with_retries
 
 
 class VermeerClient:
@@ -45,10 +46,14 @@ class VermeerClient:
         """GET a path, refreshing the token once on a token-expiry 401."""
         for attempt in (0, 1):
             token = await self._auth.token(force=attempt == 1)
-            response = await self._http.get(
-                self._url(path),
-                params=params,
-                headers=auth_headers(self.settings, token, accept),
+            response = await get_with_retries(
+                lambda: self._http.get(
+                    self._url(path),
+                    params=params,
+                    headers=auth_headers(self.settings, token, accept),
+                ),
+                label=path,
+                attempts=self.settings.vermeer_retry_attempts,
             )
             self.last_payload_snippet = response.text[:2000]
             if (

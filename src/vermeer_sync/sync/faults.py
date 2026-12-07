@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from vermeer_sync.db import exceptions as exceptions_repo
 from vermeer_sync.db import fault_codes as fault_repo
 from vermeer_sync.logging_setup import get_logger
 from vermeer_sync.sync.values import parse_datetime
@@ -24,7 +25,7 @@ def normalize_fault(event: dict[str, Any], asset: dict[str, Any]) -> dict[str, A
     code = event.get("CodeIdentifier")
     if not code:
         return None
-    return {
+    document = {
         "asset_id": asset["asset_id"],
         "asset_name": asset.get("name"),
         "vin": asset.get("vin"),
@@ -36,6 +37,9 @@ def normalize_fault(event: dict[str, Any], asset: dict[str, Any]) -> dict[str, A
         "occurrence_count": 1,
         "source": "vermeer:v1/Fleet/Equipment/Faults",
     }
+    if document["description"] is None:
+        document["data_gaps"] = {"description": "not_provided_by_api"}
+    return document
 
 
 def latest_by_code(events: list[dict[str, Any]], asset: dict[str, Any]) -> list[dict[str, Any]]:
@@ -58,12 +62,17 @@ def latest_by_code(events: list[dict[str, Any]], asset: dict[str, Any]) -> list[
 
 
 async def sync_faults_for_assets(
-    client: VermeerClient, assets: list[dict[str, Any]]
-) -> int:
-    """Fetch and store active fault codes for assets with VINs; return count stored."""
+    client: VermeerClient, assets: list[dict[str, Any]], run_id: str = ""
+) -> tuple[int, list[dict[str, Any]]]:
+    """Fetch and store active fault codes; return (count stored, fetch errors).
+
+    Every per-asset failure is logged, persisted as a `vermeer_faults`
+    exception, and returned so callers and alerts can surface it.
+    """
     log = get_logger(__name__)
     start, end = _fault_window()
     stored = 0
+    errors: list[dict[str, Any]] = []
     for asset in assets:
         vin = asset.get("vin")
         if not vin or not asset.get("has_telemetry"):
@@ -77,4 +86,19 @@ async def sync_faults_for_assets(
             stored += await fault_repo.replace_asset_faults(asset["asset_id"], docs)
         except Exception as error:  # noqa: BLE001 - fault fetch should not fail sync
             log.warning("fault fetch failed for %s: %s", vin, error)
-    return stored
+            errors.append({
+                "asset_id": asset["asset_id"],
+                "vin": vin,
+                "error": f"{type(error).__name__}: {error}"[:300],
+            })
+            try:
+                await exceptions_repo.record_exception(
+                    run_id=run_id,
+                    stage="vermeer_faults",
+                    error=error,
+                    context={"asset_id": asset["asset_id"], "vin": vin},
+                    payload_snippet=client.last_payload_snippet,
+                )
+            except Exception:  # noqa: BLE001 - never mask the fetch error
+                log.exception("could not record fault-fetch exception for %s", vin)
+    return stored, errors

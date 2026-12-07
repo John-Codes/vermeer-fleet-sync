@@ -19,6 +19,11 @@ def redact_text(text: str) -> str:
     """Return text with tokens, passwords, keys, and Mongo credentials masked."""
     for pattern, replacement in _PATTERNS:
         text = pattern.sub(replacement, text)
+    from vermeer_sync.config import get_settings
+
+    agentmail_key = get_settings().agentmail_api_key
+    if agentmail_key:
+        text = text.replace(agentmail_key, "<redacted>")
     return text
 
 
