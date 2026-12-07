@@ -1,0 +1,30 @@
+name: e2e
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e ".[dev]"
+      - run: python -m compileall -q src
+      - run: pytest -q
+        env:
+          MONGO_URI: ${{ secrets.VERMEER_SYNC_TEST_MONGO_URI }}
+          MONGO_DB: vermeer_sync_test
+          VERMEER_CLIENT_ID: ${{ secrets.VERMEER_CLIENT_ID }}
+          VERMEER_CLIENT_SECRET: ${{ secrets.VERMEER_CLIENT_SECRET }}
+          VERMEER_USERNAME: ${{ secrets.VERMEER_USERNAME }}
+          VERMEER_PASSWORD: ${{ secrets.VERMEER_PASSWORD }}
+          VERMEER_API_KEY: ${{ secrets.VERMEER_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}

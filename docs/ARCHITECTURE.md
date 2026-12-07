@@ -1,0 +1,205 @@
+# Architecture
+
+## Purpose
+
+`vermeer-sync` is a Phase 1 command-line tool. It copies the Vermeer fleet
+asset list into MongoDB Atlas, keeps an audit trail of every sync attempt, and
+lets an operator (or an agent) query the result. There is no HTTP service and no
+UI in this phase.
+
+## Components
+
+```
+            ┌──────────────────────────────┐
+            │ Typer CLI                    │
+            │ sync/status/assets/errors/   │
+            │ probe/agent                  │
+            └──────────────┬───────────────┘
+                           │
+        ┌──────────────────┼───────────────────┐
+        │                  │                   │
+┌───────▼────────┐ ┌───────▼────────┐ ┌────────▼─────────┐
+│ sync runner    │ │ repositories   │ │ agent loop       │
+│ normalize      │ │ assets         │ │ tools + LLM      │
+│                │ │ sync_runs      │ │                  │
+│                │ │ exceptions     │ │                  │
+└───┬────────┬───┘ └───────┬────────┘ └────────┬─────────┘
+    │        │             │                   │
+    │        │      ┌──────▼───────┐    ┌──────▼──────────┐
+    │        └──────► MongoDB Atlas│    │ NVIDIA integrate│
+    │               │ (Motor)      │    │ chat completions│
+    │               └──────────────┘    └─────────────────┘
+    │
+┌───▼──────────────────────────┐
+│ Vermeer SSO + Telematics API │
+│ OAuth password grant, KeyId  │
+└──────────────────────────────┘
+```
+
+| Module | Responsibility |
+| --- | --- |
+| `vermeer/auth.py` | OAuth token, disk cache, retry/backoff |
+| `vermeer/client.py` | Authenticated requests, pagination, 401 handling |
+| `vermeer/inspect.py` | Read-only `probe` calls |
+| `sync/normalize.py` | Extended JSON → asset document |
+| `sync/values.py` | Timestamp/number parsing, PII stripping |
+| `sync/runner.py` | Orchestration and run finalization |
+| `db/assets.py` | Upsert, search, counts |
+| `db/sync_runs.py` | Run lifecycle |
+| `db/exceptions.py` | Redacted failure records |
+| `agent/tools.py` | Tool implementations over repositories |
+| `agent/loop.py` | Bounded tool-calling loop |
+| `cli/*` | One module per command |
+
+## Sync data flow
+
+1. `sync` starts a `sync_runs` document with `status: running`.
+2. `VermeerAuth` returns a token: memory → disk cache → password grant.
+3. `GET /v1/Fleet?telemetryOnly=false&page=N` with
+   `Accept: application/x.extended+json` and the `KeyId` header.
+4. Each page is parsed by the loose `FleetPage` Pydantic model.
+5. `normalize_asset` maps one item into the asset schema, dropping items without
+   a VIN or serial number.
+6. Assets are upserted by `asset_id` in one unordered `bulk_write`.
+7. The run is closed as `success` with `asset_count`, `upserted_count`,
+   `finished_at`, and `dry_run`.
+
+If any step raises:
+
+1. The exception is classified (`vermeer_auth`, `vermeer_http`,
+   `vermeer_transport`, `mongo`, or `sync`).
+2. A redacted document is written to `exceptions` with traceback, context, and a
+   payload snippet.
+3. The run is closed as `failed` with an `error_summary`.
+
+`--dry-run` performs steps 1–5, records the run, and skips the asset upsert.
+
+## Pagination
+
+- The API returns at most `Limit` (100) items per page.
+- `TotalCount` is the fleet total; `LastPageExceeded` is the terminal signal.
+- The loop stops on `LastPageExceeded`, on an empty page, or once
+  `page * limit >= TotalCount`.
+- A hard cap of 100 pages prevents runaway loops.
+
+## Collections
+
+### `assets`
+
+One document per equipment unit, keyed by `asset_id` (VIN, or
+`serial:<serial>` when the VIN is missing). Fields are additive and versioned
+with `schema_version`.
+
+| Group | Fields |
+| --- | --- |
+| Identity | `asset_id`, `vin`, `serial_no`, `name`, `equipment_alias` |
+| Description | `make`, `model`, `product_family`, `year`, `build_date` |
+| Telemetry state | `has_telemetry`, `telemetry_provider`, `deactivated`, `deactivated_at`, `not_reporting`, `is_visible_on_map`, `vermeer_registered`, `tcu_id`, `tcu_name` |
+| Measurements | `last_report_at`, `engine_hours`, `idle_seconds`, `idle_hours`, `working_hours`, `fuel_used`, `fuel_remaining_pct`, `engine_running`, `location` |
+| Commercial | `dealer_id`, `dealer_name`, `urgency_score`, `fault_score`, `pm_score`, `fault_count` |
+| Metadata | `schema_version`, `source`, `first_seen_at`, `last_synced_at`, `raw` |
+
+`raw` holds the source payload for replay/debugging. `ownership` is removed
+unless `STORE_OWNER_PII=true`.
+
+### `sync_runs`
+
+| Field | Meaning |
+| --- | --- |
+| `run_id` | UUID hex, stable identifier |
+| `trigger` | `cli` or `agent` |
+| `status` | `running`, `success`, `failed` |
+| `started_at`, `finished_at` | UTC timestamps |
+| `asset_count` | Assets fetched and normalized |
+| `upserted_count` | Assets written (0 for dry runs) |
+| `dry_run` | Whether writes were skipped |
+| `error_summary` | Short failure text |
+
+`duration_ms` is derived on read.
+
+### `exceptions`
+
+| Field | Meaning |
+| --- | --- |
+| `exception_id`, `run_id` | Identifiers |
+| `timestamp` | UTC |
+| `stage` | Coarse failure location |
+| `exception_type`, `message` | Type and redacted message |
+| `traceback` | Redacted traceback (max 8000 chars) |
+| `context` | Trigger, flags, and other safe context |
+| `payload_snippet` | Redacted response body (max 2000 chars) |
+
+### Indexes
+
+- `assets.asset_id` unique; `serial_no`, `name`, `last_report_at`
+- `sync_runs.started_at`
+- `exceptions.timestamp`, `exceptions.run_id`
+
+## Idempotency and schema safety
+
+- Upserts use `asset_id` as the natural key, so repeated syncs do not duplicate.
+- `$setOnInsert` sets `first_seen_at` once; `$set` refreshes `last_synced_at`.
+- New fields always have defaults in readers and are added additively. No
+  destructive migration is required for existing documents.
+- `schema_version` allows future readers to branch if the shape changes.
+
+## Why MongoDB Atlas
+
+- Fleet payloads are deeply nested and vary per asset (telemetry vs.
+  non-telemetry, optional measurements, warranty/campaign blocks). A document
+  store accepts the variable shape without wide sparse tables.
+- Upsert-by-VIN is a natural fit and keeps the sync idempotent.
+- Atlas is managed, reachable from the CLI, and already used by the local
+  project pattern (Motor + `AsyncIOMotorClient`, timeouts, `appname`).
+- The agent's search tools map directly to indexed Mongo queries.
+- The `raw` payload can be stored alongside the normalized fields for replay.
+
+## Authentication details
+
+- SSO: `POST /nidp/oauth/nam/token` with HTTP Basic client auth and form fields
+  `grant_type=password`, `username`, `password`, `scope=openid profile`.
+- Tokens last ~1799 seconds. The client refreshes 60 seconds early.
+- The SSO endpoint intermittently returns `invalid_client`; requests retry with
+  exponential backoff and a hard attempt cap.
+- Tokens are cached at `~/.cache/vermeer-sync/token.json` (mode `600`) so each
+  CLI invocation does not create a new SSO session.
+- Fleet calls require `KeyId`. A `401` is only retried as a token refresh when
+  it carries a token-related signal (`WWW-Authenticate` or a token/expired
+  message); a bad `KeyId` fails immediately.
+
+## Agent design
+
+- The model is called through the OpenAI-compatible `/chat/completions` API
+  using plain `httpx` (no SDK dependency).
+- Tools: `get_sync_status`, `list_recent_exceptions`, `search_assets`,
+  `get_asset_by_id`, `trigger_sync`, `explain_last_exception`.
+- The loop is bounded by `AGENT_MAX_TOOL_ROUNDS`.
+- Tool results are JSON, truncated before being sent to the model.
+- `trigger_sync` is write-gated: it returns an error unless the CLI was started
+  with `--allow-writes`.
+- Tool calls are traced to stderr for auditability.
+
+## Security
+
+- Secrets live only in `.env` (gitignored, mode `600`).
+- Logs, exception messages, tracebacks, contexts, and payload snippets pass
+  through `redaction.py` (bearer tokens, `KeyId`, passwords, Mongo URIs, NVIDIA
+  keys).
+- The token cache is mode `600` and lives outside the repository.
+- Owner PII is stripped by default; dealer business data is retained.
+- Tests are pinned to a `_test` database and refuse any other name.
+
+## Testing architecture
+
+- `tests/conftest.py` loads real settings from the environment or `.env`,
+  cleans `vermeer_sync_test`, and runs the CLI as a subprocess.
+- Every test drives the real CLI. No module is mocked.
+- Failure injection uses a real API rejection, not a fake client.
+- `docs/TEST_VERIFICATION.md` records a mutation run proving the suite fails
+  when normalization is broken.
+
+## Phase 2 and beyond
+
+Not in this phase: FastAPI endpoints, Samsara ingestion, a web UI, scheduling,
+and multi-tenant access. The repository layer and normalized schema are intended
+to be reused by a future service without rewriting the sync pipeline.

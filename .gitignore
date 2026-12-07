@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+.vermeer-token.json
 .venv/
 venv/
 __pycache__/
