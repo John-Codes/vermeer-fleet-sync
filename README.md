@@ -1,5 +1,7 @@
 # vermeer-sync
 
+[![build](https://github.com/John-Codes/vermeer-sync/actions/workflows/build.yml/badge.svg)](https://github.com/John-Codes/vermeer-sync/actions/workflows/build.yml)
+
 Phase 1 CLI that pulls Vermeer fleet assets into MongoDB Atlas, records every sync
 run and exception, and answers questions about the data through an
 OpenAI-compatible tool-calling agent.
