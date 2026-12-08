@@ -66,6 +66,10 @@ TOOLS = [
         },
     ),
     _tool(
+        "get_samsara_status",
+        "Samsara bridge status: how many Vermeer assets are linked to branded Samsara assets we created, and the latest bridge run.",
+    ),
+    _tool(
         "trigger_sync",
         "Run a fresh Vermeer sync into MongoDB. Requires operator write permission.",
     ),

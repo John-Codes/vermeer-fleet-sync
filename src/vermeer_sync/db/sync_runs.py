@@ -81,9 +81,12 @@ async def set_alert(run_id: str, outcome: dict[str, Any]) -> None:
     )
 
 
-async def latest_run() -> dict[str, Any] | None:
-    """Return the most recent sync run, or None when no run exists."""
-    document = await get_db()[COLLECTION].find_one({}, sort=[("started_at", DESCENDING)])
+async def latest_run(trigger: str | None = None) -> dict[str, Any] | None:
+    """Return the most recent run (optionally by trigger), or None."""
+    filters = {"trigger": trigger} if trigger else {}
+    document = await get_db()[COLLECTION].find_one(
+        filters, sort=[("started_at", DESCENDING)]
+    )
     return _public(document)
 
 

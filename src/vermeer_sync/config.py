@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     vermeer_timeout_seconds: float = 30.0
     vermeer_retry_attempts: int = 4
 
+    samsara_api_key: str = ""
+    samsara_api_base: str = "https://api.samsara.com"
+
     agentmail_api_key: str = ""
     agentmail_inbox_id: str = ""
     agentmail_base_url: str = "https://api.agentmail.to/v0"

@@ -272,3 +272,103 @@ change.
 | `tests/e2e_report.py` | `report --json` matches Mongo; `report --email` sends real daily summary with required structure |
 | `tests/e2e_ci_scrub.py` | Scrubber masks all identifier classes; wrapper never prints raw output; repo leak scan clean |
 | `tests/e2e_retry.py` | Retry warnings captured on the run document |
+
+---
+
+# Samsara bridge verification (`feat/samsara-bridge`)
+
+- Date: 2026-12-07
+- Worktree: `~/worktrees/vermeer-sync_2026-12-07_1627_qwen`
+- Coverage: `tests/e2e_samsara.py` — real Samsara reads (preview plan,
+  status), write gate, ownership safety, readings payloads from real data.
+  Samsara has no test org; write-path tests use a link to a NONEXISTENT
+  asset id so even broken code cannot touch a real asset. Real creations
+  happen only in the approved pilot rollout.
+
+## Mutation: ownership check disabled
+
+`samsara/push.py` marker check temporarily forced to `if False:` — the
+update proceeded toward the nonexistent id, the API rejected it, and the
+run failed instead of recording a safety skip:
+
+```text
+$ .venv/bin/pytest tests/e2e_samsara.py::test_update_refused_without_ownership_marker -q
+E       AssertionError  (expected skipped=1, run failed on PATCH 404)
+1 failed in 12.46s
+```
+
+## Mutation: plan gate broken
+
+`samsara/bridge.py` temporarily routed every asset to updates (`if True:`):
+
+```text
+$ .venv/bin/pytest tests/e2e_samsara.py::test_preview_plans_creates_only -q
+E       AssertionError  (updates not empty / creates missing)
+1 failed in 10.75s
+```
+
+Both mutations restored; tests green again. One transient SSO
+`invalid_client` episode failed a sync during testing; rerun green.
+
+## Full suite (samsara bridge)
+
+```text
+$ .venv/bin/pytest -q
+40 passed in 217.76s (0:03:37)
+```
+
+## Coverage map (samsara bridge additions)
+
+| Test file | Real behavior asserted |
+| --- | --- |
+| `tests/e2e_samsara.py` | Preview plans creates-only with brand names; push refuses without --allow-writes; non-owned link refused with samsara_safety exception; readings convert hours→seconds, carry GPS, respect monotonicity; notes fit 255 chars; status matches link count |
+
+## Pilot findings (live, approved single-asset rollout)
+
+Pilot asset `2027 Vermeer Live D550G4 111` created and verified via GET:
+VIN, equipment type, ownership externalIds, brand tag membership, and
+notes (hours, 16 fault codes, explained gaps) all correct. API quirks
+discovered and handled in code:
+
+- `externalIds` keys with dots (`vermeer.assetId`) are rejected with a
+  misleading "Name must contain only letters or numbers" 400 → keys are
+  camelCase (`vermeerAssetId`, `vermeerVin`).
+- Asset update is `PATCH /assets?id=…` (query param), not a path param.
+- `notes` max 255 characters → compact notes builder.
+- Asset responses omit `tags`/`notes`; verify via GET or the tag's member
+  list (tag attachment at create works).
+- **Readings ingestion is org-licensed**: this org returns 400
+  "Organization is not licensed for readings ingestion". Push treats it
+  as a visible, non-fatal condition (`samsara_readings_license` exception
+  + `readings_license` result field); assets/notes still update.
+
+## CI safety guards (`tests/e2e_ci_safety.py`)
+
+Enforces: the agent's only Samsara tool is read-only `get_samsara_status`;
+`trigger_sync` refuses without `--allow-writes`; `sync/runner.py` contains
+no Samsara path; every workflow is `contents: read` with no code edits,
+no `pull_request_target`, and no agent invocation.
+
+Mutations (both caught, then restored):
+
+```text
+# added a fake "samsara_push" tool to agent TOOLS + flipped build.yml to contents: write
+$ .venv/bin/pytest tests/e2e_ci_safety.py -q
+FAILED test_agent_has_no_samsara_write_tool
+FAILED test_workflows_read_only_and_no_code_edits
+2 failed, 2 passed
+# restored
+4 passed
+```
+
+## Final pre-merge run (2026-12-08)
+
+After the `push.py` compliance trim (single `ensure_tag` call before the
+loops; file now 97 code lines, under the 100-line limit):
+
+```text
+$ .venv/bin/pytest -q
+45 passed in 232.94s (0:03:52)
+```
+
+No skips: `SAMSARA_API_KEY` present, all real-API paths exercised.

@@ -13,6 +13,7 @@ PATTERNS = (
     (re.compile(r"(?i)bearer\s+\S+"), "Bearer <redacted>"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}"), "<token>"),
     (re.compile(r"\bnvapi-[A-Za-z0-9_-]+"), "<redacted>"),
+    (re.compile(r"\bsamsara_api_[A-Za-z0-9]+"), "<redacted>"),
     (re.compile(r"\b(?:am|sk)-[A-Za-z0-9_-]{10,}"), "<redacted>"),
     (re.compile(r"\b[a-f0-9]{32,}\b"), "<hex-id>"),
 )

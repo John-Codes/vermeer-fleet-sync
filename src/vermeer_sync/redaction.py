@@ -12,6 +12,7 @@ _PATTERNS = (
     (re.compile(r"(?i)(access_token[\"']?\s*[:=]\s*[\"']?)[^\s\"',]+"), r"\1<redacted>"),
     (re.compile(r"(mongodb(?:\+srv)?://[^:/\s]+:)[^@\s]+@"), r"\1<redacted>@"),
     (re.compile(r"(nvapi-)[A-Za-z0-9_-]+"), r"\1<redacted>"),
+    (re.compile(r"(samsara_api_)[A-Za-z0-9]+"), r"\1<redacted>"),
 )
 
 
