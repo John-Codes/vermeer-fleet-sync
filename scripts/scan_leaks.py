@@ -7,7 +7,7 @@ import sys
 PATTERNS = (
     ("VIN", re.compile(r"\b[A-HJ-NPR-Z0-9]{17}\b")),
     ("mongo-uri", re.compile(r"mongodb(?:\+srv)?://(?!user:password@cluster0\.example)\S+")),
-    ("nvidia-key", re.compile(r"\bnvapi-[A-Za-z0-9_-]{8,}")),
+    ("llm-key", re.compile(r"\bnvapi-[A-Za-z0-9_-]{8,}")),
     ("samsara-key", re.compile(r"\bsamsara_api_[A-Za-z0-9]{8,}")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{20,}")),
     ("api-key", re.compile(r"\b(?:am|sk)-[A-Za-z0-9_-]{16,}")),

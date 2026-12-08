@@ -40,8 +40,10 @@ async def run_push(*, limit: int | None = None, asset_id: str | None = None) -> 
                 updates = [u for u in updates if u["vermeer"]["asset_id"] == asset_id]
             if limit:
                 creates = creates[:limit]
-            tag_id = await ensure_tag(client) if creates or updates else None
+            tag_id: str | None = None
             for asset in creates:
+                if tag_id is None:
+                    tag_id = await ensure_tag(client)
                 faults = await fault_repo.list_faults_for_asset(asset["asset_id"], 20)
                 created = await client.create_asset(
                     create_payload(asset, tag_id, build_notes(asset, faults))
@@ -65,6 +67,8 @@ async def run_push(*, limit: int | None = None, asset_id: str | None = None) -> 
                         context={"vermeer_asset_id": asset["asset_id"]},
                     )
                     continue
+                if tag_id is None:
+                    tag_id = await ensure_tag(client)
                 faults = await fault_repo.list_faults_for_asset(asset["asset_id"], 20)
                 await client.update_asset(link["samsara_asset_id"], {
                     "name": brand_name(asset),

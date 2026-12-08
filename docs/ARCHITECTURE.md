@@ -4,8 +4,8 @@
 
 `vermeer-sync` is a Phase 1 command-line tool. It copies the Vermeer fleet
 asset list into MongoDB Atlas, keeps an audit trail of every sync attempt, and
-lets an operator (or an agent) query the result. There is no HTTP service and no
-UI in this phase.
+lets an operator (or an external agent via the tools CLI) query the result.
+There is no HTTP service and no UI in this phase.
 
 ## Components
 
@@ -13,22 +13,23 @@ UI in this phase.
             ┌──────────────────────────────┐
             │ Typer CLI                    │
             │ sync/status/assets/faults/   │
-            │ gaps/errors/probe/agent      │
+            │ gaps/errors/probe/samsara/   │
+            │ tools                        │
             └──────────────┬───────────────┘
                            │
         ┌──────────────────┼───────────────────┐
         │                  │                   │
 ┌───────▼────────┐ ┌───────▼────────┐ ┌────────▼─────────┐
-│ sync runner    │ │ repositories   │ │ agent loop       │
-│ normalize      │ │ assets         │ │ tools + LLM      │
-│                │ │ sync_runs      │ │                  │
+│ sync runner    │ │ repositories   │ │ tools dispatch   │
+│ normalize      │ │ assets         │ │ deterministic    │
+│                │ │ sync_runs      │ │ JSON, no LLM     │
 │                │ │ exceptions     │ │                  │
 └───┬────────┬───┘ └───────┬────────┘ └────────┬─────────┘
     │        │             │                   │
-    │        │      ┌──────▼───────┐    ┌──────▼──────────┐
-    │        └──────► MongoDB Atlas│    │ NVIDIA integrate│
-    │               │ (Motor)      │    │ chat completions│
-    │               └──────────────┘    └─────────────────┘
+    │        │      ┌──────▼───────┐           │
+    │        └──────► MongoDB Atlas◄───────────┘
+    │               │ (Motor)      │
+    │               └──────────────┘
     │
 ┌───▼──────────────────────────┐
 │ Vermeer SSO + Telematics API │
@@ -63,8 +64,8 @@ UI in this phase.
 | `sync/warnings.py` | Capture WARNING+ records during a sync |
 | `db/sync_runs.py` | Run lifecycle |
 | `db/exceptions.py` | Redacted failure records |
-| `agent/tools.py` | Tool implementations over repositories |
-| `agent/loop.py` | Bounded tool-calling loop |
+| `tools/dispatch.py` | Deterministic tool implementations over repositories |
+| `tools/schemas.py` | Tool catalog: names, descriptions, JSON argument schemas |
 | `cli/*` | One module per command |
 
 ## Sync data flow
@@ -166,7 +167,7 @@ One document per active fault code per asset, replaced on every sync.
 | Field | Meaning |
 | --- | --- |
 | `run_id` | UUID hex, stable identifier |
-| `trigger` | `cli` or `agent` |
+| `trigger` | `cli`, `tools`, or `samsara_bridge` |
 | `status` | `running`, `success`, `failed` |
 | `started_at`, `finished_at` | UTC timestamps |
 | `asset_count` | Assets fetched and normalized |
@@ -213,7 +214,7 @@ One document per active fault code per asset, replaced on every sync.
 - Upsert-by-VIN is a natural fit and keeps the sync idempotent.
 - Atlas is managed, reachable from the CLI, and already used by the local
   project pattern (Motor + `AsyncIOMotorClient`, timeouts, `appname`).
-- The agent's search tools map directly to indexed Mongo queries.
+- The search tools map directly to indexed Mongo queries.
 - The `raw` payload can be stored alongside the normalized fields for replay.
 
 ## Authentication details
@@ -231,27 +232,28 @@ One document per active fault code per asset, replaced on every sync.
   it carries a token-related signal (`WWW-Authenticate` or a token/expired
   message); a bad `KeyId` fails immediately.
 
-## Agent design
+## Tools design (no LLM)
 
-- The model is called through the OpenAI-compatible `/chat/completions` API
-  using plain `httpx` (no SDK dependency).
+- There is no built-in model. External agents (Qwen, Claude, scripts) drive
+  deterministic tools: `tools list` prints the catalog; `tools call NAME
+  --args '<json>'` runs one tool.
 - Tools: `get_sync_status`, `list_recent_exceptions`, `search_assets`,
-  `get_asset_by_id`, `list_fault_codes`, `list_data_gaps`, `trigger_sync`,
-  `explain_last_exception`.
+  `get_asset_by_id`, `list_fault_codes`, `list_data_gaps`,
+  `get_samsara_status`, `trigger_sync`, `explain_last_exception`.
 - `search_assets` accepts a `not_reporting` boolean filter so reporting
   questions are answered from the flag, not from text-search ordering.
-- The loop is bounded by `AGENT_MAX_TOOL_ROUNDS`.
-- Tool results are JSON, truncated before being sent to the model.
+- Results are full JSON on stdout — no truncation.
+- Failures return `{"error": "..."}` and exit 1 (unknown tool, invalid JSON
+  arguments, tool errors) so callers can self-correct.
 - `trigger_sync` is write-gated: it returns an error unless the CLI was started
   with `--allow-writes`.
-- Tool calls are traced to stderr for auditability.
 
 ## Security
 
 - Secrets live only in `.env` (gitignored, mode `600`).
 - Logs, exception messages, tracebacks, contexts, and payload snippets pass
-  through `redaction.py` (bearer tokens, `KeyId`, passwords, Mongo URIs, NVIDIA
-  keys).
+  through `redaction.py` (bearer tokens, `KeyId`, passwords, Mongo URIs,
+  LLM-style API keys).
 - The token cache is mode `600` and lives outside the repository.
 - Owner PII is stripped by default; dealer business data is retained.
 - Tests are pinned to a `_test` database and refuse any other name.

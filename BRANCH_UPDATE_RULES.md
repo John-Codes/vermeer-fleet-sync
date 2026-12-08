@@ -22,9 +22,9 @@ apply exclusively to new branches and new changes.
 7. **Use very clear names.** Names must explain what is happening.
 8. **Additive and safe.** Mongo documents written by older versions must keep
    working. Default new fields and never require a destructive migration.
-9. **End-to-end tests only.** Always test against the real Atlas test database,
-   the real Vermeer API, and the real NVIDIA model. Never mock the system under
-   test. Tests live in `tests/e2e_*.py`.
+9. **End-to-end tests only.** Always test against the real Atlas test database
+   and the real Vermeer API. Never mock the system under test. Tests live in
+   `tests/e2e_*.py`.
 10. **Test database only.** `MONGO_DB` must end in `_test` (for example
     `vermeer_sync_test`). The test harness refuses to run against
     `vermeer_sync` or any other non-test database. Production data is never
@@ -35,6 +35,14 @@ apply exclusively to new branches and new changes.
 12. **Humans approve first, then PR.** Only after human approval: open the PR,
     let CI pass, merge to `main`, and report the results.
 13. **All code and documentation in English.**
+14. **Samsara: never delete, never update without permission.** No delete
+    operation may exist in the Samsara client. Any write to real Samsara
+    assets (including CI push steps) requires explicit human permission.
+    Live Samsara tests stay in the repo but run only with `SAMSARA_API_KEY`
+    AND an explicit `SAMSARA_LIVE_OK=1` opt-in; mark them skipped, never
+    delete them. The Samsara API key is always kept **read-only**; a human
+    manually verifies tests/functions before anything executes against
+    Samsara, and only a human elevates the key to write-enabled.
 
 ---
 
@@ -49,7 +57,7 @@ and recorded sync runs.
 ## 2. E2E First
 
 E2E tests must cover the affected CLI workflows: sync, status, assets, errors,
-and the agent tool loop. Unit tests are not required.
+and the tools CLI. Unit tests are not required.
 
 ## 3. Prove Tests Detect Failures
 

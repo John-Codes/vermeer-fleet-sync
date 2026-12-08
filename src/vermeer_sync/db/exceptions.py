@@ -1,4 +1,4 @@
-"""Exception documents: detailed failure records for debugging and the agent."""
+"""Exception documents: detailed failure records for debugging and tool callers."""
 
 import traceback
 from datetime import datetime, timedelta, timezone

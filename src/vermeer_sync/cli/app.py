@@ -3,7 +3,6 @@
 import typer
 
 from vermeer_sync.cli import (
-    agent_cmd,
     assets_cmd,
     errors_cmd,
     faults_cmd,
@@ -13,6 +12,7 @@ from vermeer_sync.cli import (
     samsara_cmd,
     status_cmd,
     sync_cmd,
+    tools_cmd,
 )
 from vermeer_sync.config import get_settings
 from vermeer_sync.logging_setup import configure_logging
@@ -24,7 +24,7 @@ app = typer.Typer(
 )
 
 for command_module in (
-    sync_cmd, status_cmd, assets_cmd, faults_cmd, gaps_cmd, errors_cmd, probe_cmd, report_cmd, samsara_cmd, agent_cmd,
+    sync_cmd, status_cmd, assets_cmd, faults_cmd, gaps_cmd, errors_cmd, probe_cmd, report_cmd, samsara_cmd, tools_cmd,
 ):
     command_module.register(app)
 

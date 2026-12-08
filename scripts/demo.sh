@@ -22,11 +22,12 @@ run() {
   run faults --limit 5
   run gaps --limit 5
   run samsara status
-  run samsara preview
   run report
   run errors --limit 3
-  run agent "How many assets are stored and did the last sync succeed?"
-  run agent "Which assets are not reporting? Name one stored fault code with its description, and give one asset's engine hours and location."
+  run tools list
+  run tools call get_sync_status
+  run tools call search_assets --args '{"query": "", "not_reporting": true, "limit": 3}'
+  run tools call trigger_sync || true  # expected: write-gate refusal, exit 1
 } 2>&1 | tee "$OUT"
 
 echo "wrote $OUT"
