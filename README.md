@@ -80,6 +80,8 @@ vermeer-sync agent "Say hello."     # NVIDIA endpoint
 | `STORE_OWNER_PII` | Keep `ownership` in `raw` | `false` |
 | `LOG_LEVEL` | JSON log level on stderr | `INFO` |
 | `VERMEER_RETRY_ATTEMPTS` | Attempts per Fleet GET on 429/5xx/transport errors | `4` |
+| `SAMSARA_API_KEY` | Samsara token (Write Assets/Readings/Tags scopes) | required for bridge |
+| `SAMSARA_API_BASE` | Samsara API base | `https://api.samsara.com` |
 | `AGENTMAIL_API_KEY` | AgentMail key; empty skips alerts | optional |
 | `AGENTMAIL_INBOX_ID` | Sending inbox, e.g. `you@agentmail.to` | optional |
 | `AGENTMAIL_BASE_URL` | AgentMail API base | `https://api.agentmail.to/v0` |
@@ -136,6 +138,12 @@ vermeer-sync errors --traceback
 vermeer-sync probe --path /v1/Fleet
 vermeer-sync probe --path /health
 vermeer-sync probe --token-only
+
+# Samsara bridge (additive only — never deletes or touches pre-existing assets)
+vermeer-sync samsara preview            # read-only plan: creates/updates/deprecated twins
+vermeer-sync samsara push --allow-writes            # create branded assets + ingest readings
+vermeer-sync samsara push --allow-writes --limit 1  # pilot a single asset
+vermeer-sync samsara status
 
 # One-shot agent
 vermeer-sync agent "How many assets are stored and did the last sync succeed?"
@@ -229,7 +237,32 @@ errors**:
   (`vermeer_auth`, `vermeer_http`, `vermeer_transport`, `vermeer_faults`,
   `mongo`, or `sync`).
 
-## Phase 1 exclusions
+## Samsara bridge
 
-No FastAPI/HTTP service, no Samsara ingestion, no web UI, no scheduling. Those
-are later phases.
+Vermeer is the source of truth. Everything Vermeer-related already in
+Samsara is deprecated but **untouchable** — the bridge only adds:
+
+- New assets are branded **"2027 Vermeer Live - <model> <unit>"**, tagged
+  **Vermeer 2027 Live**, with the Vermeer VIN in `externalIds`
+  (`vermeerAssetId`, `vermeerVin`). The `year` field keeps the real model
+  year; "2027 Live" is a brand label, not falsified data.
+- Telemetry is ingested via the Readings API (`engineHours` in seconds,
+  `gps`, `engineState`, `fuelLevelPerc`) — only into assets the bridge
+  created (`readingsIngestionEnabled=true`). Timestamps are monotonic per
+  series; stale readings are skipped. **Requires the Samsara org to be
+  licensed for readings ingestion**; without it, pushes still succeed and
+  the block is recorded (`samsara_readings_license` exception + result
+  field) while hours/faults/gaps remain visible in notes.
+- Fault codes and explained nulls are written into asset `notes` (the
+  Readings API does not accept fault codes).
+- Safety: updates target **only** assets recorded in `samsara_links` AND
+  carrying our `vermeerAssetId` marker (re-verified before every PATCH).
+  No delete operation exists in the client. `push` requires
+  `--allow-writes`; `preview` is read-only.
+- Bridge runs are recorded in `sync_runs` (`trigger=samsara_bridge`), so
+  failures flow into `errors`, the agent, and error-only emails.
+
+## Phase exclusions
+
+No FastAPI/HTTP service and no web UI. Samsara ingestion is the bridge
+above; scheduling is via GitHub Actions.

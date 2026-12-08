@@ -36,6 +36,17 @@ jobs:
           MONGO_DB: vermeer_sync
           AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_API_KEY }}
           AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
-          ALERT_EMAIL_TO: ${{ vars.ALERT_EMAIL_TO }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
           LOG_LEVEL: WARNING
         run: python scripts/ci_run.py vermeer-sync sync --json
+      # Additive-only bridge: creates/updates just our branded assets.
+      - name: samsara bridge (scrubbed output)
+        env:
+          SAMSARA_API_KEY: ${{ secrets.SAMSARA_API_KEY }}
+          MONGO_URI: ${{ secrets.VERMEER_SYNC_PROD_MONGO_URI }}
+          MONGO_DB: vermeer_sync
+          AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_API_KEY }}
+          AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+          LOG_LEVEL: WARNING
+        run: python scripts/ci_run.py vermeer-sync samsara push --allow-writes --json

@@ -29,6 +29,6 @@ jobs:
           MONGO_DB: vermeer_sync
           AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_API_KEY }}
           AGENTMAIL_INBOX_ID: ${{ secrets.AGENTMAIL_INBOX_ID }}
-          ALERT_EMAIL_TO: ${{ vars.ALERT_EMAIL_TO }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
           LOG_LEVEL: CRITICAL
         run: python scripts/ci_run.py vermeer-sync report --email

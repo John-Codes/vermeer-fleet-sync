@@ -8,6 +8,7 @@ from vermeer_sync.db import assets as assets_repo
 from vermeer_sync.db import exceptions as exceptions_repo
 from vermeer_sync.db import fault_codes as fault_repo
 from vermeer_sync.db import gaps as gaps_repo
+from vermeer_sync.db import samsara_links
 from vermeer_sync.db import sync_runs
 from vermeer_sync.sync.runner import run_sync
 
@@ -68,6 +69,11 @@ async def dispatch(
             asset_id = arguments.get("asset_id")
             limit = int(arguments.get("limit") or 100)
             return _json(await gaps_repo.list_gap_assets(asset_id, limit))
+        if name == "get_samsara_status":
+            return _json({
+                "linked_assets": await samsara_links.count_links(),
+                "last_bridge_run": await sync_runs.latest_run("samsara_bridge"),
+            })
         if name == "trigger_sync":
             if not allow_writes:
                 return _json({"error": "trigger_sync requires --allow-writes"})

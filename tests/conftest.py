@@ -48,7 +48,7 @@ def mongo_db():
         pytest.exit(f"missing e2e settings: {', '.join(missing)}", returncode=2)
     client = MongoClient(uri, serverSelectionTimeoutMS=8000)
     database = client[TEST_DB]
-    for name in ("assets", "sync_runs", "exceptions", "fault_codes"):
+    for name in ("assets", "sync_runs", "exceptions", "fault_codes", "samsara_links"):
         database[name].delete_many({})
     yield database
     client.close()

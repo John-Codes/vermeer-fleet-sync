@@ -50,6 +50,12 @@ UI in this phase.
 | `db/assets.py` | Upsert, search, counts |
 | `db/fault_codes.py` | Replace, search, and count stored fault codes |
 | `db/gaps.py` | Query assets with explained data gaps |
+| `samsara/client.py` | Samsara assets/tags/readings calls; no delete exists |
+| `samsara/bridge.py` | Push plan + branding; updates only for our links |
+| `samsara/push.py` | Gated execution, ownership re-check, run audit |
+| `samsara/readings.py` | Ingestible datapoints with monotonic timestamps |
+| `samsara/notes.py` | Faults + explained nulls into asset notes |
+| `db/samsara_links.py` | Vermeer ↔ Samsara ownership links |
 | `notify/agentmail.py` | AgentMail send channel (one email) |
 | `notify/run_alert.py` | Error-only run alert; records its own outcome |
 | `notify/report.py` | Email body: summary on top, full report below |
@@ -258,6 +264,22 @@ One document per active fault code per asset, replaced on every sync.
 - Failure injection uses a real API rejection, not a fake client.
 - `docs/TEST_VERIFICATION.md` records a mutation run proving the suite fails
   when normalization is broken.
+
+## Samsara bridge (additive only)
+
+Vermeer is the source of truth; pre-existing Samsara assets are deprecated
+but never written. Flow: `samsara preview` builds a read-only plan
+(creates for unlinked Vermeer assets, updates only for `samsara_links`
+entries, deprecated twins listed as untouched). `samsara push
+--allow-writes` executes it: create branded asset (`2027 Vermeer Live - …`,
+tag `Vermeer 2027 Live`, `externalIds.vermeerAssetId`, real model year,
+`readingsIngestionEnabled=true`), record the link, ingest readings
+(engineHours seconds, gps, engineState, fuelLevelPerc; happenedAtTime
+monotonic per series via `last_readings` on the link). Updates re-verify
+the ownership marker via GET before PATCH; a mismatch records a
+`samsara_safety` exception and skips. The client has no delete method.
+Runs use `sync_runs` with `trigger=samsara_bridge`, so failures reuse the
+exception/alert/email machinery.
 
 ## CI automation and leak defense
 

@@ -21,6 +21,8 @@ run() {
   run assets --limit 5
   run faults --limit 5
   run gaps --limit 5
+  run samsara status
+  run samsara preview
   run report
   run errors --limit 3
   run agent "How many assets are stored and did the last sync succeed?"
