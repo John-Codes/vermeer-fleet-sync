@@ -1,13 +1,20 @@
-"""E2E: Samsara bridge plan, write gate, and safety invariant (real API reads)."""
+"""E2E: Samsara bridge plan, write gate, and safety invariant.
+
+Live-API tests are permission-gated (SAMSARA_LIVE_OK=1 + key) per user rule
+2026-12-08: never touch Samsara without explicit permission. Offline tests
+below prove the write gate, readings math, and notes limit with no API contact.
+"""
 
 import json
+import os
 
 import pytest
 
 from conftest import setting
 
 needs_samsara = pytest.mark.skipif(
-    not setting("SAMSARA_API_KEY"), reason="SAMSARA_API_KEY not configured"
+    not (setting("SAMSARA_API_KEY") and os.environ.get("SAMSARA_LIVE_OK") == "1"),
+    reason="live Samsara tests require explicit user permission (SAMSARA_LIVE_OK=1)",
 )
 
 
@@ -85,7 +92,6 @@ def test_notes_fit_samsara_limit(run_cli, mongo_db):
         assert "Vermeer live bridge" in notes
 
 
-@needs_samsara
 def test_status_reports_links(run_cli, mongo_db):
     result = run_cli("samsara", "status", "--json")
     assert result.returncode == 0, result.stderr

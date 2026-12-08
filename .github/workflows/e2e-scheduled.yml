@@ -35,8 +35,6 @@ jobs:
           VERMEER_USERNAME: ${{ secrets.VERMEER_USERNAME }}
           VERMEER_PASSWORD: ${{ secrets.VERMEER_PASSWORD }}
           VERMEER_API_KEY: ${{ secrets.VERMEER_API_KEY }}
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          SAMSARA_API_KEY: ${{ secrets.SAMSARA_API_KEY }}
           LOG_LEVEL: WARNING
         run: >
           python scripts/ci_run.py pytest -q --tb=no

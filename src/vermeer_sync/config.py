@@ -41,11 +41,6 @@ class Settings(BaseSettings):
     mongo_db: str = "vermeer_sync"
     mongo_timeout_ms: int = 8000
 
-    nvidia_api_key: str = ""
-    agent_base_url: str = "https://integrate.api.nvidia.com/v1"
-    agent_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
-    agent_max_tool_rounds: int = 6
-
     log_level: str = "INFO"
 
     store_raw_payload: bool = True
@@ -71,11 +66,6 @@ class Settings(BaseSettings):
         """Raise ValueError when the MongoDB URI is missing."""
         if not self.mongo_uri:
             raise ValueError("missing MongoDB setting: MONGO_URI")
-
-    def require_agent(self) -> None:
-        """Raise ValueError when the NVIDIA API key is missing."""
-        if not self.nvidia_api_key:
-            raise ValueError("missing agent setting: NVIDIA_API_KEY")
 
     @property
     def is_test_database(self) -> bool:

@@ -372,3 +372,61 @@ $ .venv/bin/pytest -q
 ```
 
 No skips: `SAMSARA_API_KEY` present, all real-API paths exercised.
+
+---
+
+# Tools CLI verification (`feat/tools-cli`, 2026-12-08)
+
+Agent LLM loop removed; the 9 tools live behind `tools list` / `tools call`
+(full JSON, structured errors, exit codes, `--allow-writes` gate). No NVIDIA
+key exists anywhere in src/tests/CI. Per user rule 2026-12-08, live Samsara
+tests are permission-gated (`SAMSARA_API_KEY` + `SAMSARA_LIVE_OK=1`) and were
+NOT run: zero Samsara API contact from this verification. The `ensure_tag`
+hoist was reverted to the original lazy pattern (no tag calls on fully
+safety-skipped runs).
+
+## Mutation: wrong asset count in get_sync_status
+
+`tools/dispatch.py` `_sync_status` temporarily returned `count_assets() + 1`:
+
+```text
+$ .venv/bin/pytest tests/e2e_tools.py::test_status_and_full_search -q
+FAILED tests/e2e_tools.py::test_status_and_full_search - AssertionError
+1 failed in 9.48s
+# restored
+1 passed in 9.11s
+```
+
+(Two earlier runs errored in the sync fixture from the documented intermittent
+SSO `invalid_client` episode; a direct sync succeeded and the rerun produced
+the clean mutation failure above.)
+
+## Mutation: write gate removed
+
+`trigger_sync`'s `if not allow_writes` refusal temporarily deleted:
+
+```text
+$ .venv/bin/pytest tests/e2e_tools.py::test_trigger_sync_gate_and_allowed \
+    tests/e2e_ci_safety.py::test_trigger_sync_refused_without_writes -q
+FAILED tests/e2e_tools.py::test_trigger_sync_gate_and_allowed - assert 0 == 1
+FAILED tests/e2e_ci_safety.py::test_trigger_sync_refused_without_writes - TypeError
+2 failed in 17.14s
+# restored
+2 passed in 14.23s
+```
+
+## Full suite (tools CLI, no NVIDIA key, no Samsara key)
+
+```text
+$ .venv/bin/pytest -q
+49 passed, 2 skipped in 219.14s (0:03:39)
+SKIPPED [1] tests/e2e_samsara.py:21: live Samsara tests require explicit user permission (SAMSARA_LIVE_OK=1)
+SKIPPED [1] tests/e2e_samsara.py:41: live Samsara tests require explicit user permission (SAMSARA_LIVE_OK=1)
+```
+
+## Coverage map (tools CLI additions)
+
+| Test file | Real behavior asserted |
+| --- | --- |
+| `tests/e2e_tools.py` | Catalog lists all 9 tools; status counts match search; full untruncated JSON (>4000 chars); asset roundtrip + missing-asset error; list tools; explain-exception error/exit parity; Samsara status read-only; write gate refusal + allowed sync recorded with trigger "tools"; unknown tool / bad JSON / non-object args exit 1 |
+| `tests/e2e_ci_safety.py` | Catalog has no Samsara write tool; dispatch write gate; sync runner Samsara-free; workflows read-only, no agent/tools invocation |

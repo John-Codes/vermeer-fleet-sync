@@ -3,10 +3,10 @@
 [![build](https://github.com/John-Codes/vermeer-fleet-sync/actions/workflows/build.yml/badge.svg)](https://github.com/John-Codes/vermeer-fleet-sync/actions/workflows/build.yml)
 
 Phase 1 CLI that pulls Vermeer fleet assets into MongoDB Atlas, records every sync
-run and exception, and answers questions about the data through an
-OpenAI-compatible tool-calling agent.
+run and exception, and exposes the data through deterministic, agent-friendly
+JSON tools.
 
-Scope for this phase: **CLI only**. No FastAPI service, no Samsara, no UI.
+Scope for this phase: **CLI only**. No FastAPI service, no UI.
 
 - Data flow and collections: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - Contribution rules: [`BRANCH_UPDATE_RULES.md`](BRANCH_UPDATE_RULES.md)
@@ -28,14 +28,13 @@ Scope for this phase: **CLI only**. No FastAPI service, no Samsara, no UI.
    email has the current summary on top and a full report below. The alert
    outcome (`sent`/`failed`/`skipped` + reason) is recorded on each run.
 8. Exposes the data through `status`, `assets`, `faults`, `gaps`, `errors`,
-   `probe`, and an agent.
+   `probe`, a Samsara bridge, and a `tools` CLI for external agents.
 
 ## Requirements
 
 - Python 3.11+
 - A MongoDB Atlas cluster and connection URI
 - Vermeer Telematics API client credentials, test user, and `KeyId`
-- An NVIDIA API key for `https://integrate.api.nvidia.com/v1`
 
 ## Setup
 
@@ -49,12 +48,12 @@ chmod 600 .env
 # edit .env with real values
 ```
 
-Verify the three external systems:
+Verify the external systems and the tool catalog:
 
 ```bash
 vermeer-sync status                 # MongoDB Atlas
 vermeer-sync probe --token-only     # Vermeer SSO
-vermeer-sync agent "Say hello."     # NVIDIA endpoint
+vermeer-sync tools list             # deterministic tool catalog
 ```
 
 ## Environment
@@ -72,15 +71,11 @@ vermeer-sync agent "Say hello."     # NVIDIA endpoint
 | `MONGO_URI` | Atlas connection string | required |
 | `MONGO_DB` | Database name | `vermeer_sync` |
 | `MONGO_TIMEOUT_MS` | Driver timeouts | `8000` |
-| `NVIDIA_API_KEY` | Agent key | required for `agent` |
-| `AGENT_BASE_URL` | OpenAI-compatible base URL | NVIDIA integrate |
-| `AGENT_MODEL` | Tool-calling model | `nvidia/nemotron-3.5-lightning-30b-a3b` |
-| `AGENT_MAX_TOOL_ROUNDS` | Loop bound | `6` |
 | `STORE_RAW_PAYLOAD` | Keep `raw` API payload | `true` |
 | `STORE_OWNER_PII` | Keep `ownership` in `raw` | `false` |
 | `LOG_LEVEL` | JSON log level on stderr | `INFO` |
 | `VERMEER_RETRY_ATTEMPTS` | Attempts per Fleet GET on 429/5xx/transport errors | `4` |
-| `SAMSARA_API_KEY` | Samsara token (Write Assets/Readings/Tags scopes) | required for bridge |
+| `SAMSARA_API_KEY` | Samsara token; keep **read-only** — only a human elevates it to write | required for bridge |
 | `SAMSARA_API_BASE` | Samsara API base | `https://api.samsara.com` |
 | `AGENTMAIL_API_KEY` | AgentMail key; empty skips alerts | optional |
 | `AGENTMAIL_INBOX_ID` | Sending inbox, e.g. `you@agentmail.to` | optional |
@@ -145,36 +140,41 @@ vermeer-sync samsara push --allow-writes            # create branded assets + in
 vermeer-sync samsara push --allow-writes --limit 1  # pilot a single asset
 vermeer-sync samsara status
 
-# One-shot agent
-vermeer-sync agent "How many assets are stored and did the last sync succeed?"
-
-# Interactive agent
-vermeer-sync agent
+# Deterministic tools for external agents (no LLM involved)
+vermeer-sync tools list
+vermeer-sync tools call get_sync_status
+vermeer-sync tools call search_assets --args '{"query": "", "not_reporting": true, "limit": 5}'
 ```
 
-`trigger_sync` is available to the agent only with `--allow-writes`:
+## For agents
+
+Drive the app directly with deterministic tools — there is no built-in LLM.
+
+- `vermeer-sync tools list` prints the tool catalog: names, descriptions, and
+  JSON argument schemas (9 tools).
+- `vermeer-sync tools call NAME --args '<json>'` runs one tool and prints the
+  **full JSON result** to stdout (no truncation).
+- Failures print `{"error": "..."}` and exit **1**: unknown tool name, invalid
+  JSON arguments, tool errors, missing assets. Success exits 0 — parse stdout
+  and check the exit code to self-correct.
+- `trigger_sync` is the only write tool and refuses without `--allow-writes`:
 
 ```bash
-vermeer-sync agent --allow-writes "Refresh the fleet, then summarize the result."
+vermeer-sync tools call trigger_sync --allow-writes
 ```
 
-### Example agent questions
-
-- How many assets are stored, and how many report telemetry?
-- Did the last sync succeed? When did it run and how long did it take?
-- Find the asset with serial <serial> and show its engine hours and dealer.
-- Which assets are not reporting telemetry?
-- Which assets have active fault codes, and what are they?
-- Which data is missing, and why? (uses `list_data_gaps`)
-- Where is asset <name> located, and how many engine hours does it have?
-- Why did the last sync fail? Use the last exception and explain the fix.
-- List the five most recent exceptions with their stages.
-- Refresh the fleet and report the new asset count. *(requires `--allow-writes`)*
+Tools: `get_sync_status`, `list_recent_exceptions`, `search_assets`,
+`get_asset_by_id`, `list_fault_codes`, `list_data_gaps`, `get_samsara_status`,
+`trigger_sync` (write-gated), `explain_last_exception`. Fleet data stays on
+this machine; the only network calls are the Vermeer/Samsara/AgentMail APIs
+the tools themselves use.
 
 ## Tests
 
-The suite is end-to-end only: real Atlas test database, real Vermeer API, real
-NVIDIA model. There are no mocks.
+The suite is end-to-end only: real Atlas test database and real Vermeer API.
+There are no mocks. Live Samsara tests are permission-gated
+(`SAMSARA_API_KEY` + explicit `SAMSARA_LIVE_OK=1`) and skipped by default —
+nothing touches Samsara without explicit operator permission.
 
 ```bash
 .venv/bin/pytest -q
@@ -260,7 +260,19 @@ Samsara is deprecated but **untouchable** — the bridge only adds:
   No delete operation exists in the client. `push` requires
   `--allow-writes`; `preview` is read-only.
 - Bridge runs are recorded in `sync_runs` (`trigger=samsara_bridge`), so
-  failures flow into `errors`, the agent, and error-only emails.
+  failures flow into `errors`, the tools, and error-only emails.
+
+### Human-side key policy (required)
+
+- **Always set the Samsara API key to read-only.**
+- **A human manually verifies tests and functions before anything is executed
+  against Samsara.**
+- **Only a human changes the Samsara key to write-enabled** (e.g. temporarily
+  for an approved `samsara push`), and returns it to read-only afterwards.
+
+With a read-only key, `preview` and `status` work; `push` writes are rejected
+by Samsara until a human elevates the key. Live Samsara tests additionally
+require the explicit `SAMSARA_LIVE_OK=1` opt-in and are skipped by default.
 
 ## Phase exclusions
 
